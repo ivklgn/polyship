@@ -1,6 +1,6 @@
 ---
 title: "Land branches with a merge commit; publish the target with MERGE_PUSH"
-status: draft
+status: accepted
 tags:
   - "architecture"
   - "merge"

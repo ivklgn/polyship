@@ -1,6 +1,6 @@
 ---
 title: "Repository layout: bin/, lab/, measurements/"
-status: draft
+status: accepted
 tags:
   - "conventions"
   - "layout"

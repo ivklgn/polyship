@@ -17,6 +17,8 @@ Reader: a contributor changing the scripts or the lab; the reader runs every ste
 ```sh
 lab/recover.sh
 REPS=5 lab/lock.sh
+lab/ship-checks.sh
+lab/polyship-checks.sh
 ```
 
 ## Measure a change to the merge flow
@@ -30,5 +32,17 @@ python3 lab/summary.py /tmp/r.jsonl
 ## Land
 
 ```sh
-bin/merge.sh    # from a worktree; the pre-merge hook runs the two tests above
+bin/merge.sh    # from a worktree; the pre-merge hook runs the four tests above
 ```
+
+## Release
+
+The step actor is the maintainer, after the change landed on `main`.
+
+1. Push `main` and wait for `.github/workflows/ci.yml` to pass on macOS and Linux.
+2. Push the next version tag: `git tag vX.Y.Z main && git push origin vX.Y.Z`.
+3. Wait for `.github/workflows/release.yml`: the tag check, the checks, then `polyship.tar.gz` and `checksums.txt`.
+4. Install the release: `curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | sh`.
+5. Run `polyship --version` and `polyship check`.
+
+A published tag is never moved; a fix ships as the next version. A tag that is not the next patch, minor or major version fails the tag check before anything is built.

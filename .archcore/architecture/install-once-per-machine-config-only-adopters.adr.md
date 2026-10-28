@@ -1,6 +1,6 @@
 ---
 title: "Distribute and configure polyship as polybrief is: release archive, installer, arguments only"
-status: draft
+status: accepted
 tags:
   - "architecture"
   - "config"

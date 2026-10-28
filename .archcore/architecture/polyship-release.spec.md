@@ -1,6 +1,6 @@
 ---
 title: "polyship release — the published assets, the installer and the version"
-status: draft
+status: accepted
 tags:
   - "install"
   - "release"

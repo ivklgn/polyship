@@ -1,13 +1,13 @@
 ---
 title: "merge.sh — the locked merge into the target branch"
-status: draft
+status: accepted
 tags:
   - "merge"
   - "spec"
 ---
 
 ## Purpose & Scope
-The contract of `@bin/merge.sh`: one session at a time merges the current worktree's branch into the target branch, and the exit code tells the caller whether the branch landed with all its commits. Depended on by `@bin/ship.sh` (its merge rounds), by the adopters' task-runner aliases, and by `@lab/recover.sh`, `@lab/lock.sh`, `@lab/race.sh`. Out of scope: the rebase and the pre-merge hook themselves (Worktrunk `wt merge`), the review and the conflict rounds (ship.sh).
+The contract of `@bin/merge.sh`: one session at a time merges the current worktree's branch into the target branch, and the exit code tells the caller whether the branch landed with all its commits. Depended on by `@bin/ship.sh` (its merge rounds), by `@bin/polyship` (`polyship merge`, the adopters' entry), and by `@lab/recover.sh`, `@lab/lock.sh`, `@lab/race.sh`. Out of scope: the rebase and the pre-merge hook themselves (Worktrunk `wt merge`), the review and the conflict rounds (ship.sh).
 
 ## Surface
 - Invocation: `merge.sh [wt-merge flags]`, inside the worktree whose branch is to land; no target argument.

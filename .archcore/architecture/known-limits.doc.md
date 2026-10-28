@@ -1,6 +1,6 @@
 ---
 title: "Known limits of the merge flow"
-status: draft
+status: accepted
 tags:
   - "architecture"
   - "limits"

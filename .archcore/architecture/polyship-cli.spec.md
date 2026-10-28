@@ -1,6 +1,6 @@
 ---
 title: "polyship — the per-machine command and its arguments"
-status: draft
+status: accepted
 tags:
   - "config"
   - "install"

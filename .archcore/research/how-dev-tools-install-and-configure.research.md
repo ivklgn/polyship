@@ -1,6 +1,6 @@
 ---
 title: "How developer tools install, update and read project configuration"
-status: draft
+status: accepted
 tags:
   - "config"
   - "install"

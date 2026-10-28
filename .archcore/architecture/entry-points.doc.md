@@ -6,7 +6,7 @@ tags:
   - "entry-points"
 ---
 
-Every entry point is a shell command run from a git worktree. `@bin/lib.sh` is sourced by merge.sh and ship.sh, never run.
+Every entry point is a shell command; the scripts of `bin/` and the lab stands run from a git worktree, `@install.sh` and `@.github/scripts/package.sh` from any directory, the workflows on GitHub Actions. `@bin/lib.sh` is sourced by merge.sh and ship.sh, never run.
 
 ## CLI
 - `@bin/ship.sh` — CLI. The tail of a task: agent review, tests, merge.sh, conflict rounds; exit 0 means the branch is on the target.

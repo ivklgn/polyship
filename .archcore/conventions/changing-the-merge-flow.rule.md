@@ -1,6 +1,6 @@
 ---
 title: "Changing the merge flow: gate, race run, replay, release tag"
-status: draft
+status: accepted
 tags:
   - "conventions"
   - "process"

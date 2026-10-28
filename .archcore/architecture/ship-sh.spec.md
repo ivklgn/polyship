@@ -1,13 +1,13 @@
 ---
 title: "ship.sh — review, tests, merge and conflict rounds"
-status: draft
+status: accepted
 tags:
   - "ship"
   - "spec"
 ---
 
 ## Purpose & Scope
-The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests, the locked merge and an agent on every conflict, with an exit code that names what stopped it. Depended on by the adopters' agent instructions ("a task ends with ship.sh") and task-runner aliases, by `@lab/race.sh` (`MODE=ship`) and `@lab/replay.sh`. Out of scope: the merge itself (`@bin/merge.sh`), the content of the review, and the resolution the agent produces.
+The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests, the locked merge and an agent on every conflict, with an exit code that names what stopped it. Depended on by `@bin/polyship` (`polyship ship`, which the adopters' agent instructions name as the end of a task), by `@lab/race.sh` (`MODE=ship`) and `@lab/replay.sh`. Out of scope: the merge itself (`@bin/merge.sh`), the content of the review, and the resolution the agent produces.
 
 ## Surface
 - Invocation: `ship.sh`, no arguments, inside a worktree on a branch other than the target.
