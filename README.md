@@ -1,17 +1,237 @@
 # polyship
 
-**Run many coding agents on one repository. Their branches land one at a time, tested.**
+**Run many coding agents on one repository. Their branches land on `main` one at a time, tested.**
 
-Each agent works in its own git worktree. When it finishes a task, it commits and runs `polyship ship`. The
-command reviews the branch, runs your tests, and merges it into `main` under one lock for the whole repository.
-If two agents touched the same lines, an agent resolves the conflict and the branch goes back to the queue.
+Each agent works in its own git worktree. When its task is done, it commits and runs `polyship ship`. polyship
+reviews the branch, runs your tests and merges it into `main`. Merges wait in one queue for the whole repository,
+so `main` never gets a tree that was not tested. Exit code 0 means the branch is on `main`.
 
-- **Parallel sessions**: Claude Code, Codex or any other agent, each in its own worktree.
-- **One merge at a time**: rebase, test again, merge commit. `main` never gets a tree that was not tested.
-- **Any stack**: you give the install and test commands. polyship is a few bash scripts on top of
-  [Worktrunk](https://worktrunk.dev).
+## How it works
 
-![Many agents commit, review and test in parallel worktrees, then wait for one repository lock, under which merge.sh rebases, runs the pre-merge tests again and brings the branch in with a merge commit; a conflict goes to an agent and back to the queue, or to the owner](docs/how-it-works.svg)
+1. **Review.** An agent (Claude Code or Codex) reviews the branch and commits fixes for what it finds.
+2. **Tests.** Your tests run on the branch, outside the queue, so a red branch does not hold anyone up.
+3. **Queue.** The branch waits for the repository lock. Under it, polyship rebases the branch onto `main`, runs
+   the tests again and merges with a merge commit. Every first-parent commit of `main` is a tested tree.
+4. **Conflicts.** If another session touched the same lines, an agent resolves the conflict with the intent from
+   the commit messages, and the branch goes back to the queue. If the two sides want different product behavior,
+   polyship stops and asks you.
+
+polyship is a few bash scripts on top of [Worktrunk](https://worktrunk.dev) (`wt`). It knows nothing about your
+stack: you give it the install and test commands.
+
+## Install
+
+**Let your agent do it.** Paste this into Claude Code or Codex, in the repository you want to set up:
+
+```text
+Install polyship into this repository: follow https://github.com/ivklgn/polyship/blob/main/INSTALL.md
+```
+
+The agent finds your install and test commands, sets everything up, ships a throwaway branch to prove it works,
+and reports what it did.
+
+**Or by hand**, once per machine (macOS or Linux):
+
+```bash
+brew install worktrunk && wt config shell install
+curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | sh
+```
+
+The installer checks the release's sha256 and links `~/.local/bin/polyship`. Nothing is copied into your
+repositories. Run the same command again to update; `POLYSHIP_VERSION=v0.1.0` picks a release.
+
+Needs bash, git 2.40+, Worktrunk 0.80+ and perl. perl is already on macOS and on Debian and Ubuntu; polyship uses it
+for the repository lock (`flock(2)`), which the kernel releases even when a session is killed.
+
+## Quick start
+
+In your repository, tell Worktrunk how to prepare a worktree and how to test it. Commit the file:
+
+```toml
+# .config/wt.toml
+[post-start]        # runs when a worktree is created
+deps = "npm ci"
+
+[pre-merge]         # the gate: runs before the queue and again under the lock
+test = "npm test"
+```
+
+Approve the hooks once, so agents are never stopped by a prompt:
+
+```bash
+wt config approvals add --yes
+```
+
+Then, in any worktree with a committed task:
+
+```bash
+polyship ship
+```
+
+To see three sessions land at once without any agent, run [example/demo.sh](example/README.md) (about 15 seconds).
+
+## Configure
+
+Settings are command arguments, `-o KEY=VALUE`, repeatable; the last one wins. There is no settings file, and
+variables left in your shell do not reach the scripts. `polyship config -o …` prints every setting with its value
+and source; an unknown key or a bad value stops the command with exit 2.
+
+| Key | Default | What it does |
+|---|---|---|
+| `target` | Worktrunk's default branch | The branch every session merges into. |
+| `push` | none | A remote. Under the lock: take its target first, push each merge, land only what it took. |
+| `review` | `on` | `off` skips the review step. |
+| `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
+| `agent` | `claude`, else `codex` | The agent for the review and conflicts. |
+| `test` | `wt hook pre-merge --yes` | The tests before the queue. |
+| `prepare` | none | A command run under the lock before the merge, for worktrees that skipped `post-start`. |
+| `rounds` | `10` | Merge rounds per run. |
+| `stale_index_lock` | `60` | Seconds after which a git lock file counts as left by a killed command. |
+
+### Common setups
+
+Agent worktrees start from `origin/main` (Claude Code and Codex usually do this). Push each merge, or the next
+session starts from old code:
+
+```bash
+polyship ship -o push=origin
+```
+
+Your project has its own review skill or checklist:
+
+```bash
+polyship ship -o review_how='with /codereview'
+polyship ship -o review_how='against docs/review-checklist.md'
+```
+
+The session already reviewed its work (for example, an orchestrator ran a review stage):
+
+```bash
+polyship ship -o review=off
+```
+
+Codex does the review and resolves conflicts:
+
+```bash
+polyship ship -o agent=codex
+```
+
+The team merges into `develop`, not `main`:
+
+```bash
+polyship ship -o target=develop
+```
+
+Some worktrees skip `post-start` (Codex sessions, a plain `git worktree add`), so dependencies may be missing:
+
+```bash
+polyship ship -o prepare='[ -d node_modules ] || npm ci'
+```
+
+A slow suite: run the fast unit tests before the queue and keep the full suite as the gate under the lock:
+
+```bash
+polyship ship -o test='npm run test:unit'
+```
+
+Combined, as one project writes it into its agent instructions:
+
+```bash
+polyship ship -o push=origin -o review_how='with /codereview' -o test='npm run test:unit'
+```
+
+### `.config/wt.toml` for your stack
+
+`[post-start]` prepares a new worktree. `[pre-merge]` is the gate. Its commands run in file order, and any
+non-zero exit stops the merge.
+
+```toml
+# Node with pnpm
+[post-start]
+deps = "pnpm install --frozen-lockfile --prefer-offline"
+[pre-merge]
+lint = "pnpm lint"
+test = "pnpm test"
+```
+
+```toml
+# Python with uv
+[post-start]
+deps = "uv sync --frozen"
+[pre-merge]
+test = "uv run pytest -q"
+```
+
+```toml
+# Go
+[pre-merge]
+vet = "go vet ./..."
+test = "go test ./..."
+```
+
+```toml
+# Rust
+[pre-merge]
+test = "cargo test --locked"
+```
+
+```toml
+# Swift package inside an app repository, plus a repository check script
+[pre-merge]
+test = "swift test --package-path Packages/Core"
+docs = "bash .config/docs-check.sh"
+```
+
+```toml
+# Anything with a Makefile
+[post-start]
+deps = "make deps"
+[pre-merge]
+test = "make check"
+```
+
+Keep the gate fast and stable. Merges go one at a time, so a suite of `T` seconds lands at most `3600 / T`
+branches per hour. A test that fails under load (a timing bound, a shared port) stops real work: make it
+deterministic before it enters the gate.
+
+## Tell your agents
+
+Add this to `CLAUDE.md` or `AGENTS.md`, with your command and its arguments:
+
+```markdown
+## Shipping
+
+- A task ends with `polyship ship`. Commit first. Exit code 0 means the branch is on the target.
+- `polyship ship` runs for minutes (review, tests, the queue). Run it in the foreground and wait for its exit
+  code; do not end your turn while it runs, and do not report the task shipped without exit code 0.
+- Do not pipe `polyship ship` into `tail` or `head`: the pipe hides its exit code. If the code or the output is lost
+  anyway (a tool limit moved the run to the background), read `$(git rev-parse --git-dir)/ship-result`, a line
+  `<exit code> <time> <branch>`, and `ship.log` next to it.
+- `main` moves only by `polyship ship`: never merge, reset or commit on `main` by hand.
+- Write the intent of the task into the commit message, not only what changed.
+- If a conflict is between two incompatible product behaviors, do not choose. Leave the rebase open
+  and ask the owner, with both options (`polyship ship` exits with 3).
+- Exit code 5 means lost commits: run the `git reset --hard` command from the message. If the tree has
+  uncommitted changes, `git stash -u` first and `git stash pop` after: the reset deletes them.
+```
+
+The intent has to be in the commit messages because an agent that later resolves a conflict sees only the
+commits, not your chat.
+
+## Exit codes
+
+| Exit | `polyship ship` | `polyship merge` |
+|---|---|---|
+| 0 | The branch is on the target. | Same. |
+| 1 | The tests failed, the review blocked, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
+| 2 | Not ready: on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (below). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
+| 3 | The owner must choose between two product behaviors. The rebase stays open. | |
+| 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Run again. | |
+| 5 | The branch is on the target, but its commits are not. Run the `git reset --hard <tip>` from the message (`git stash -u` first if the tree has changes). | Same. |
+| other | | The code from `wt merge`. |
+
+Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output)
+in the worktree's git dir, next to `ship-review.log`, `ship-test.log` and `ship-conflict.log`.
 
 ## How many agents, and how safe
 
@@ -24,10 +244,8 @@ polyship was measured before release. The data and the method are in [measuremen
 - **300 kills** at a random moment of `ship.sh`, followed by the recovery that its messages ask for. 0 lost, 0 stuck.
 - Each failure found on the way has its own replay test (195 checks). They run on every change.
 - Codex was measured once: 4 of 10 sessions landed. The other 6 did not finish (most ended their turn while
-  `ship.sh` still ran), and none of them broke `main`. The agent instructions below now tell agents to wait for the exit code.
-
-How many sessions you can run depends on how long your tests take. Merges go one at a time, so with a suite of
-`T` seconds, at most `3600 / T` branches land per hour.
+  `ship.sh` still ran), and none of them broke `main`. The agent instructions above tell agents to wait for the
+  exit code.
 
 | Test suite | Sessions at once (tasks of ~30 min) | Wait for the lock (p95) |
 |---|---|---|
@@ -40,87 +258,9 @@ In practice you hit another limit first: the attention you need to follow severa
 What the queue cannot catch: two agents writing the same helper twice, or one task quietly changing another
 task's behavior while the tests stay green. The review step and your tests are where these get caught.
 
-## Install
+## Diagrams
 
-Once per machine, on macOS or Linux:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | sh
-```
-
-It downloads the newest release, checks its sha256, unpacks it into `~/.local/share/polyship/<version>/` and
-links the command `~/.local/bin/polyship`. Nothing is copied into your repositories: they keep only
-configuration. Run the same command again to update every repository on the machine at once;
-`POLYSHIP_VERSION=v0.1.0` picks a release, also to go back.
-
-You also need bash, perl, git 2.40+ and Worktrunk 0.80+:
-
-```bash
-brew install worktrunk && wt config shell install
-```
-
-**Or let your agent do it.** Tell it:
-
-```text
-Install polyship into this repository: follow https://github.com/ivklgn/polyship/blob/main/INSTALL.md
-```
-
-It finds your install and test commands, sets everything up, ships a test branch to check the setup, and
-reports back.
-
-## Try it
-
-Tell polyship how to prepare and test your project in `.config/wt.toml`, and commit it:
-
-```toml
-[post-start]   # optional: prepare a new worktree
-deps = "npm ci"
-
-[pre-merge]    # the gate: runs on the rebased branch, under the lock
-test = "npm test"
-```
-
-```bash
-wt config approvals add --yes   # once per repository, so agents are never stopped by a prompt
-```
-
-Then, in a worktree with a committed task:
-
-```bash
-polyship ship
-```
-
-Exit code 0 means the branch is on `main`. To see three sessions land without any agent, run
-[example/demo.sh](example/README.md).
-
-If your worktrees start from `origin/main` (Claude Code and Codex worktrees usually do), ship with
-`polyship ship -o push=origin`, and write that command into your agent instructions below. Then each merge is
-pushed under the lock, and the next session starts from up-to-date code.
-
-## Tell your agents
-
-Add this to `CLAUDE.md` or `AGENTS.md`:
-
-```markdown
-## Shipping
-
-- A task ends with `polyship ship`. Commit first. Exit code 0 means the branch is on the target.
-- `polyship ship` runs for minutes (review, tests, the queue). Run it in the foreground and wait for its exit
-  code; do not end your turn while it runs, and do not report the task shipped without exit code 0.
-- Do not pipe `polyship ship` into `tail` or `head`: the pipe hides its exit code. If the code or the output is lost
-  anyway (a tool limit moved the run to the background), read `$(git rev-parse --git-dir)/ship-result`, a line
-  `<exit code> <time> <branch>`, and `ship.log` next to it.
-- Write the intent of the task into the commit message, not only what changed.
-- If a conflict is between two incompatible product behaviors, do not choose. Leave the rebase open
-  and ask the owner, with both options (`polyship ship` exits with 3).
-- Exit code 5 means lost commits: run the `git reset --hard` command from the message. If the tree has
-  uncommitted changes, `git stash -u` first and `git stash pop` after: the reset deletes them.
-```
-
-The intent has to be in the commit messages because an agent that later resolves a conflict sees only the
-commits, not your chat.
-
-## How it works
+![Many agents commit, review and test in parallel worktrees, then wait for one repository lock, under which merge.sh rebases, runs the pre-merge tests again and brings the branch in with a merge commit; a conflict goes to an agent and back to the queue, or to the owner](docs/how-it-works.svg)
 
 ```mermaid
 flowchart LR
@@ -131,56 +271,18 @@ flowchart LR
   M -- conflict --> R[agent resolves] --> L
 ```
 
-1. An agent reviews the branch and fixes what it finds (`-o review=off` turns this off).
-2. The tests run, outside the lock.
-3. `merge.sh` takes the lock, rebases onto `main`, runs the `pre-merge` tests again and merges with a merge
-   commit. Every first-parent commit of `main` is a tested tree.
-4. On a conflict, an agent resolves it and the branch goes back to the queue.
-
-## Contributing and license
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). polyship is released under the [MIT License](LICENSE).
-
-## Quick reference
+## Reference
 
 `polyship ship [-C DIR] [-o KEY=VALUE]...` (`bin/ship.sh`): review, tests, merge, conflict rounds.
 `polyship merge [-C DIR] [-o KEY=VALUE]... [wt merge flags]` (`bin/merge.sh`): only the locked merge.
 `polyship config [-o KEY=VALUE]...`: every setting with its value and source. `polyship check`: the replay tests
 against the installed version. `polyship --version`.
 
-| Exit | `polyship ship` | `polyship merge` |
-|---|---|---|
-| 0 | The branch is on the target. | Same. |
-| 1 | The tests failed, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
-| 2 | Not ready: on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (below). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
-| 3 | The owner must choose between two product behaviors. The rebase stays open. | |
-| 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Run again. | |
-| 5 | The branch is on the target, but its commits are not. Run the `git reset --hard <tip>` from the message (`git stash -u` first if the tree has changes). | Same. |
-| other | | The code from `wt merge`. |
-
-Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output) in the
-worktree's git dir, next to `ship-review.log`, `ship-test.log` and `ship-conflict.log`.
-
-Settings are arguments only, as in polybrief: `-o KEY=VALUE` for one command, repeatable, the last one wins.
-There is no settings file, and a variable left in your shell does not reach the scripts. An unknown key or a
-bad value stops the command with exit 2.
-
-| Key | Values | Default | Meaning |
-|---|---|---|---|
-| `target` | branch | `wt config state default-branch` | The branch every session merges into. |
-| `push` | remote | none | Take the remote's target under the lock before each merge, push each merge, land only what it took. |
-| `prepare` | command | none | `sh -c` command under the lock before the merge, for worktrees that skipped `post-start`. |
-| `test` | command | `wt hook pre-merge --yes` | The tests before the queue. |
-| `agent` | `claude`, `codex` | `claude`, else `codex` | The agent for the review and conflicts. |
-| `review` | `on`, `off` | `on` | `off` skips the review. |
-| `review_how` | text | `for correctness, the task in the commit messages, tests` | How the agent reviews; name your own review skill or checklist here. |
-| `rounds` | number | `10` | Merge rounds per `polyship ship` run. |
-| `stale_index_lock` | seconds | `60` | After this, a git lock file counts as left by a killed command. |
-
 [polyship command spec](.archcore/architecture/polyship-cli.spec.md) ·
 [release spec](.archcore/architecture/polyship-release.spec.md) ·
-
 [ship.sh spec](.archcore/architecture/ship-sh.spec.md) ·
 [merge.sh spec](.archcore/architecture/merge-sh.spec.md) ·
 [Known limits](.archcore/architecture/known-limits.doc.md) ·
 [Measurements](measurements/REPORT.md)
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). polyship is released under the [MIT License](LICENSE).

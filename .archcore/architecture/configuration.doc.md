@@ -6,7 +6,7 @@ tags:
   - "config"
 ---
 
-Source: the key table in `@README.md` (Quick reference), `@bin/polyship`, `@install.sh` and the headers of `@bin/lib.sh`, `@bin/merge.sh`, `@bin/ship.sh`; the project-side contract is the Worktrunk hook config `.config/wt.toml` of the adopter. Names and purpose only.
+Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh` and the headers of `@bin/lib.sh`, `@bin/merge.sh`, `@bin/ship.sh`; the project-side contract is the Worktrunk hook config `.config/wt.toml` of the adopter. Names and purpose only.
 
 ## Merge (bin/merge.sh, bin/lib.sh)
 - MERGE_TARGET — the branch every session merges into; default from `wt config state default-branch`

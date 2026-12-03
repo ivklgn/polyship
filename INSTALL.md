@@ -1,5 +1,8 @@
 # Installing polyship into a repository
 
+A person can start this with one line to their coding agent:
+`Install polyship into this repository: follow https://github.com/ivklgn/polyship/blob/main/INSTALL.md`
+
 Reader: a coding agent, or a person, working **in the repository that adopts polyship**. Do the steps in
 order. Every step ends with a check; when a check fails, stop and report the step and its output. Do not
 skip the end-to-end check in step 8: it is the only proof that the install works.
@@ -111,6 +114,10 @@ session that resolves a conflict sees only the commits, not the chat, so the int
 - A task ends with `<the command from step 5>`. Commit first. Exit code 0 means the branch is on `<target>`.
 - `polyship ship` runs for minutes (review, tests, the queue). Run it in the foreground and wait for its exit
   code; do not end your turn while it runs, and do not report the task shipped without exit code 0.
+- Do not pipe `polyship ship` into `tail` or `head`: the pipe hides its exit code. If the code or the output is lost
+  anyway (a tool limit moved the run to the background), read `$(git rev-parse --git-dir)/ship-result`, a line
+  `<exit code> <time> <branch>`, and `ship.log` next to it.
+- `<target>` moves only by `polyship ship`: never merge, reset or commit on `<target>` by hand.
 - Write the intent of the task into the commit message, not only what changed.
 - If a conflict is between two incompatible product behaviors, do not choose. Leave the rebase open
   and ask the owner, with both options (`polyship ship` exits with 3).
@@ -163,7 +170,7 @@ git branch -D polyship-smoke-target
 
 Check: `git worktree list` has no `polyship-smoke`, `git branch --list 'polyship-smoke*'` is empty.
 
-Exit codes other than 0 and what they mean: the exit code table in "Quick reference" of polyship's README. The
+Exit codes other than 0 and what they mean: the "Exit codes" table of polyship's README. The
 common ones here: exit 1 with `tests are red` means the `pre-merge` commands of step 3 fail on a clean tree;
 exit 2 with `no target branch` means `wt config state default-branch set <target>` was never run and
 `-o target` is not given; exit 2 with `polyship:` names a bad argument.
