@@ -14,7 +14,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
 - Files: reads merge.sh's moves log `<git-common-dir>/wt-merge.moves`; the conflict prompt tells the agent to append a skipped duplicate to `<git-dir>/merge-dropped`.
 - Agent subprocess: `claude -p --permission-mode bypassPermissions` or `codex exec --dangerously-bypass-approvals-and-sandbox`, prompt on stdin. Codex's workspace-write sandbox keeps a worktree's git dir read-only, so the agent could not commit or finish a rebase in it (R22).
-- Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`.
+- Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`; `ship.log`, the whole output of the last run; `ship-result`, one line `<exit code> <time> <branch>` of the last run.
 - Verdict lines the agent ends with: `REVIEW OK`, `REVIEW BLOCKED: <reason>`, `OWNER DECISION NEEDED: <A> vs <B>`.
 - Exit codes: 0, 1, 2, 3, 4, 5. Events: `ship-round`, `ship-conflict`, `ship-fence-pass`, `ship-exit`.
 
@@ -43,6 +43,8 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 22. WHEN ship.sh starts with HEAD on a branch, a clean tree and a `rebase-merge/` without `head-name`, it MUST remove that directory (R21b).
 23. WHEN `MERGE_PUSH` is set and the branch is already on the local target, ship.sh MUST run merge.sh before that exit 0 (R19j).
 24. WHEN merge.sh exits 2 in a round, ship.sh MUST exit 2.
+25. WHEN ship.sh exits by any means but a kill, ship.sh MUST write its exit code to `ship-result` (S10).
+26. WHILE ship.sh runs, ship.sh MUST copy its whole output to `ship.log` (S10).
 
 ## Constraints & Invariants
 - Invariant: ship.sh never merges, moves the target, or resolves a conflict itself; git writes happen in merge.sh and in the agent.

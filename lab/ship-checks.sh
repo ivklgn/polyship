@@ -12,6 +12,8 @@
 #   S7  a conflict: resolved by the agent lands; OWNER DECISION NEEDED: exit 3, rebase open; left open: exit 1
 #   S8  MERGE_PREPARE: one that fails is a merge failed without a conflict, exit 1; one that succeeds runs, then lands
 #   S9  SHIP_AGENT=codex: codex is called with the review prompt
+#   S10 every run leaves ship-result ("<exit code> <time> <branch>") and ship.log in the worktree's git dir, also when
+#       the caller pipes the output into tail and loses the exit code
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
@@ -130,5 +132,17 @@ repo
 ship "$LAB/r.s1" SHIP_AGENT=codex
 [ $rc = 0 ] && landed s1.txt && grep -q "^codex exec" "$LAB/calls" && grep -q "for correctness" "$LAB/prompt" &&
   ok "S9 SHIP_AGENT=codex: codex reviews, landed" || bad "S9 codex: exit $rc"
+
+# --- S10 ---------------------------------------------------------------------------------------------
+repo
+gd=$(git -C "$LAB/r.s1" rev-parse --absolute-git-dir)
+ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='echo suite-output-marker; exit 3'
+r1=$(cut -d' ' -f1,3 "$gd/ship-result" 2>/dev/null)
+[ $rc = 1 ] && [ "$r1" = "1 s1" ] && grep -q suite-output-marker "$gd/ship.log" && grep -q "tests are red on s1" "$gd/ship.log" &&
+  ok "S10 red tests: ship-result 1, the whole output in ship.log" || bad "S10 red tests: exit $rc, ship-result '$r1'"
+(cd "$LAB/r.s1" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" 2>&1 | tail -1 >/dev/null)
+r0=$(cut -d' ' -f1 "$gd/ship-result" 2>/dev/null)
+[ "$r0" = 0 ] && landed s1.txt && grep -q "ship: s1 is on main" "$gd/ship.log" &&
+  ok "S10 a run piped into tail: ship-result 0 and ship.log still tell it landed" || bad "S10 piped run: ship-result '$r0'"
 
 exit $status
