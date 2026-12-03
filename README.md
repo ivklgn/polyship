@@ -107,6 +107,9 @@ Add this to `CLAUDE.md` or `AGENTS.md`:
 - A task ends with `polyship ship`. Commit first. Exit code 0 means the branch is on the target.
 - `polyship ship` runs for minutes (review, tests, the queue). Run it in the foreground and wait for its exit
   code; do not end your turn while it runs, and do not report the task shipped without exit code 0.
+- Do not pipe `polyship ship` into `tail` or `head`: the pipe hides its exit code. If the code or the output is lost
+  anyway (a tool limit moved the run to the background), read `$(git rev-parse --git-dir)/ship-result`, a line
+  `<exit code> <time> <branch>`, and `ship.log` next to it.
 - Write the intent of the task into the commit message, not only what changed.
 - If a conflict is between two incompatible product behaviors, do not choose. Leave the rebase open
   and ask the owner, with both options (`polyship ship` exits with 3).
@@ -154,6 +157,9 @@ against the installed version. `polyship --version`.
 | 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Run again. | |
 | 5 | The branch is on the target, but its commits are not. Run the `git reset --hard <tip>` from the message (`git stash -u` first if the tree has changes). | Same. |
 | other | | The code from `wt merge`. |
+
+Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output) in the
+worktree's git dir, next to `ship-review.log`, `ship-test.log` and `ship-conflict.log`.
 
 Settings are arguments only, as in polybrief: `-o KEY=VALUE` for one command, repeatable, the last one wins.
 There is no settings file, and a variable left in your shell does not reach the scripts. An unknown key or a

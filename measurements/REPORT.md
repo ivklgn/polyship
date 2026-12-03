@@ -485,3 +485,23 @@ The final lock run is on the stand with one more fix: an overlap whose inner sui
 
 Not measured: Codex past this one run, or with a stronger model; more than 20 real agents; a real remote over the network
 (the stands use a bare repository on disk); Git for Windows.
+
+## 2026-12-03: ship-result and ship.log
+
+An adopter's month of agent logs (lifecore-app, 300 `polyship ship` runs): 155 runs piped the output into `tail`, a few
+lost the exit code that way (`EXIT=` empty under zsh), 12 ended in the background (4 hit the agent's 600 s tool limit),
+and the failing test's name was cut from the tail. ship.sh now copies its whole output to `ship.log` and writes
+`ship-result` (`<exit code> <time> <branch>`) in the worktree's git dir on every exit but a kill (`lab/ship-checks.sh` S10,
+which fails on the bin/ before it).
+
+| check | result |
+|---|---|
+| lab/recover.sh (macOS) | 195 PASS, 0 FAIL |
+| lab/ship-checks.sh | S1-S10 pass; S10 fails on the bin/ before the change |
+| lab/kill-stress.sh REPS=100 | 100 ok |
+| lab/race.sh RUNS=100 N=10 MODE=lock | 0 violations; landed 965, gave-up 35; p50 9.2 s, p95 18.7 s; suite runs per landed 1.44 |
+| lab/race.sh RUNS=100 N=10 MODE=ship SEED=500, bin/ before | 0 violations; landed 958, gave-up 42; p50 10.1 s, p95 22.7 s; 2.65 |
+| lab/race.sh RUNS=100 N=10 MODE=ship SEED=500, this bin/ | 0 violations; landed 956, gave-up 44; p50 8.5 s, p95 16.5 s; 2.65 |
+
+The paired run is on one machine with the same seeds; host load moved between 3 and 11 during it, so the time
+difference is load, not the change. An unpaired ship run earlier the same day under load 6-11 gave landed 961, p95 34.1 s.

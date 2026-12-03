@@ -20,13 +20,17 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-trap 'ev ship-exit "\"rc\":$?"' EXIT
 cd "$(git rev-parse --show-toplevel)"
+gd=$(git rev-parse --absolute-git-dir)
+# A caller can lose this run's exit code and output: a tool limit moves it to the background, a pipe into tail drops the
+# code and the failing test's name (seen with agents in an adopter's month of logs). Both stay in this worktree's git
+# dir: ship.log, the whole output; ship-result, one line "<exit code> <time> <branch>" written on every exit but a kill.
+exec > >(tee "$gd/ship.log") 2> >(tee -a "$gd/ship.log" >&2)
+trap 'rc=$?; ev ship-exit "\"rc\":$rc"; printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"' EXIT
 # A session killed inside a rebase leaves it open, often with a lock of its own (refs/heads/<branch>.lock, index.lock,
 # rebase-merge/git-rebase-todo.lock, R10b):
 # then --continue fails until someone removes the file (R10). Remove the old ones, as merge.sh does (R5, R7), and say what
 # is open instead of "on HEAD".
-gd=$(git rev-parse --absolute-git-dir)
 stale() { [ -f "$1" ] && [ "$(perl -e 'print int(time - (stat shift)[9])' "$1")" -ge "${MERGE_STALE_INDEX_LOCK:-60}" ] &&
   { rm -f "$1"; echo "ship: removed $1, left by a killed git command" >&2; } || true; }
 # always: a kill can leave index.lock with no rebase open, and then even the restore that exit 5 names fails (R1c)
