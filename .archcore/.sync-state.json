@@ -71,6 +71,11 @@
       "source": "architecture/polyship-release.spec.md",
       "target": "architecture/install-once-per-machine-config-only-adopters.adr.md",
       "type": "implements"
+    },
+    {
+      "source": "plans/gate-once-and-review-by-the-diff.plan.md",
+      "target": "conventions/changing-the-merge-flow.rule.md",
+      "type": "depends_on"
     }
   ]
 }
