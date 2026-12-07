@@ -28,7 +28,8 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 | `push` | remote | `MERGE_PUSH` |
 | `prepare` | command | `MERGE_PREPARE` |
 | `test` | command | `SHIP_TEST` |
-| `agent` | `claude`, `codex` | `SHIP_AGENT` |
+| `agent` | Built-in name, installed `polyship-agent-NAME` selected as `NAME`, or absolute executable path | `SHIP_AGENT` |
+| `model` | Optional model identifier | `SHIP_MODEL` |
 | `review` | `on`, `off` | `SHIP_REVIEW` (`1`, `0`) |
 | `review_how` | text | `SHIP_REVIEW_HOW` |
 | `rounds` | whole number ≥ 1 | `SHIP_ROUNDS` |

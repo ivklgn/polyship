@@ -111,6 +111,7 @@ J
 chmod +x scripts/suite.sh
 printf '[pre-merge]\ntest = "scripts/suite.sh"\n' > .config/wt.toml
 BIN=${BIN:-$HERE/bin}; cp "$BIN/merge.sh" "$BIN/ship.sh" "$BIN/lib.sh" scripts/   # BIN=<dir>: another copy, for before/after
+[ ! -f "$BIN/agents.sh" ] || cp "$BIN/agents.sh" scripts/
 cat > CLAUDE.md <<'J'
 # How work lands here
 

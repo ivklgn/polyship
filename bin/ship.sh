@@ -20,6 +20,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+. "$here/agents.sh"
 cd "$(git rev-parse --show-toplevel)"
 gd=$(git rev-parse --absolute-git-dir)
 # A caller can lose this run's exit code and output: a tool limit moves it to the background, a pipe into tail drops the
@@ -79,21 +80,21 @@ if [ $l = 0 ]; then
 fi
 
 AGENT=${SHIP_AGENT:-$(command -v claude >/dev/null && echo claude || echo codex)}
-case "$AGENT" in claude|codex) ;; *) echo "ship: unknown SHIP_AGENT=$AGENT" >&2; exit 2 ;; esac
+adapter=$(resolve_agent "$AGENT") || { echo "ship: unknown SHIP_AGENT=$AGENT (install polyship-agent-NAME or give an absolute adapter path)" >&2; exit 2; }
 # the agent's marker names this repository only: its children (a test suite, the lab's stands) still merge elsewhere (R8d)
 agent_run=$(git rev-parse --path-format=absolute --git-common-dir)
 logs=$(git rev-parse --git-dir) # per worktree; the logs stay for diagnosis (ship-review.log, ship-test.log, ship-conflict.log)
-agent() { # <prompt> <log>: a non-interactive agent run in this worktree that may edit files and run git; never fails the script, the caller reads the log
+agent() { # <prompt> <stdout log>
+  local rc=0
+  local -a args=()
+  case "$adapter" in ship_agent_*) [ -z "${SHIP_MODEL:-}" ] || args=(--model "$SHIP_MODEL") ;; esac
   before=$(fence)
-  case "$AGENT" in
-    # No allow-list: a review skill may need subagents, MCP and arbitrary shell, and every allow-list
-    # tried so far broke it. guard() below checks the target, the remotes and the hooks
-    # after each run. Codex runs in the same shape: its workspace-write sandbox keeps a worktree's git dir read-only
-    # even when added as a writable root, so the agent could neither commit a review fix nor finish a rebase (R22).
-    claude) printf %s "$1" | SHIP_AGENT_RUN="$agent_run" claude -p --permission-mode bypassPermissions ;;
-    codex)  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" codex exec --dangerously-bypass-approvals-and-sandbox - ;;
-  esac 2>&1 | tee "$logs/$2" | tail -20 || true
+  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${args[@]+"${args[@]}"} | tee "$logs/$2" | tail -20 || rc=$?
   guard
+  if [ "$rc" != 0 ]; then
+    echo "ship: $AGENT failed (exit $rc); see $logs/ship.log" >&2
+    exit 1
+  fi
 }
 # The agent runs without an allow-list, so the prompt is not the only fence: whatever it read in the diff, it must not
 # have moved the target, added a remote or planted a git hook. Checked after every agent step, before anything merges.
@@ -117,7 +118,7 @@ guard() {
   echo "ship: $target, the remotes or .git/hooks changed while the agent ran, and not only by merge.sh; stopped. Check git reflog $target, git remote and .git/hooks, then run ship.sh again." >&2; exit 4
 }
 # The verdict is the last non-empty line, exactly: a phrase quoted in the agent's prose is not a verdict.
-verdict() { grep -v '^[[:space:]]*$' "$logs/$1" | tail -n1; }
+verdict() { awk '{ sub(/\r$/, "") } /[^[:space:]]/ { last=$0 } END { print last }' "$logs/$1"; }
 
 if [ "${SHIP_REVIEW:-1}" != 0 ]; then
   echo "ship: review by $AGENT"

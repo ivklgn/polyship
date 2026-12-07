@@ -12,12 +12,15 @@ set -euo pipefail
 self=$(perl -MCwd=abs_path -e 'print abs_path(shift)' "$0")
 bin=$(dirname "$self"); root=$(dirname "$bin")
 
+. "$bin/agents.sh"
+
 # key, the variable the scripts read, allowed values
 settings='target MERGE_TARGET branch
 push MERGE_PUSH remote
 prepare MERGE_PREPARE command
 test SHIP_TEST command
-agent SHIP_AGENT claude|codex
+agent SHIP_AGENT adapter
+model SHIP_MODEL text
 review SHIP_REVIEW on|off
 review_how SHIP_REVIEW_HOW text
 rounds SHIP_ROUNDS number
@@ -35,7 +38,7 @@ set_kv() { # KEY=VALUE: check it, record it for export
   case $kind in
     on\|off) case $v in on) v=1 ;; off) v=0 ;; *) die "$k must be on or off, not '$v'" ;; esac ;;
     number) printf '%s' "$v" | grep -Eq '^[1-9][0-9]*$' || die "$k must be a whole number, not '$v'" ;;
-    claude\|codex) case $v in claude|codex) ;; *) die "$k must be claude or codex, not '$v'" ;; esac ;;
+    adapter) resolve_agent "$v" >/dev/null || die "unknown agent '$v' (install polyship-agent-NAME or give an absolute adapter path)" ;;
   esac
   eval "set_$var=\$v"
 }

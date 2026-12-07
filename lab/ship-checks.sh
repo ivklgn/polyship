@@ -18,7 +18,7 @@
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
 set -uo pipefail
-unset MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW
+unset SHIP_MODEL MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 LAB=$(mktemp -d /tmp/wt-ship.XXXXXX); trap 'rm -rf "$LAB"' EXIT
 status=0
@@ -132,6 +132,55 @@ repo
 ship "$LAB/r.s1" SHIP_AGENT=codex
 [ $rc = 0 ] && landed s1.txt && grep -q "^codex exec" "$LAB/calls" && grep -q "for correctness" "$LAB/prompt" &&
   ok "S9 SHIP_AGENT=codex: codex reviews, landed" || bad "S9 codex: exit $rc"
+
+# The public launcher drives the same adapter for review and conflict. A CLI
+# taking the prompt as an argument and a CLI reading stdin exercise both shapes.
+for a in opencode agy copilot gemini grok zcode; do
+  cat > "$LAB/bin/$a" <<'STUB'
+#!/usr/bin/env bash
+name=${0##*/}
+printf '%s\n' "$@" > "$LAB/args"
+if [ "$name" = opencode ]; then prompt=$(cat); else prompt=${!#}; fi
+[[ "$prompt" == "Review the changes"* ]] || exit 11
+[ "$SHIP_AGENT_RUN" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 12
+printf 'REVIEW OK\r\n \r\n'
+printf 'adapter diagnostics\n' >&2
+STUB
+  chmod +x "$LAB/bin/$a"
+  repo
+  options=(-o "agent=$a" -o test=true)
+  [ "$a" = zcode ] || options+=(-o 'model=provider/model')
+  rc=0; LAB="$LAB" "$BIN/polyship" ship -C "$LAB/r.s1" "${options[@]}" > "$LAB/out" 2>&1 || rc=$?
+  if [ "$rc" = 0 ] && landed s1.txt && { [ "$a" = zcode ] || grep -qxF 'provider/model' "$LAB/args"; }; then
+    ok "S9 $a received the review prompt and landed"
+  else bad "S9 $a: exit $rc ($(tail -2 "$LAB/out"))"; fi
+done
+
+repo
+adapter="$LAB/bin/polyship-agent-local"
+cat > "$adapter" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[ "$#" = 0 ] && [ "$SHIP_MODEL" = 'custom model' ] || exit 11
+[ "$SHIP_AGENT_RUN" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 12
+case "$(cat)" in
+  "Review the changes"*) printf '%s\n' "${ANSWER:-REVIEW OK}"; echo 'REVIEW OK' >&2; exit "${ADAPTER_RC:-0}" ;;
+  "A rebase onto "*) echo 'OWNER DECISION NEEDED: left vs right' ;;
+  *) exit 13 ;;
+esac
+STUB
+chmod +x "$adapter"
+ship "$LAB/r.s1" SHIP_AGENT=local 'SHIP_MODEL=custom model' ADAPTER_RC=7
+[ "$rc" = 1 ] && unmoved && grep -q 'exit 7' "$LAB/out" && ok "S9 failed adapter cannot approve" || bad "S9 failed adapter: exit $rc"
+ship "$LAB/r.s1" SHIP_AGENT=local 'SHIP_MODEL=custom model' ANSWER='no verdict'
+[ "$rc" = 1 ] && unmoved && ok "S9 stderr cannot approve a review" || bad "S9 stderr verdict: exit $rc"
+# Exercise an absolute path with spaces and a real rebase conflict.
+mv "$adapter" "$LAB/an adapter"
+echo 's1' > "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam 'branch edit'
+echo 'main' > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam 'target edit'
+rc=0
+"$BIN/polyship" ship -C "$LAB/r.s1" -o "agent=$LAB/an adapter" -o 'model=custom model' -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ "$rc" = 3 ] && grep -q 'OWNER DECISION NEEDED: left vs right' "$LAB/out" && ok "S9 custom adapter handles review and conflict" || bad "S9 custom conflict: exit $rc ($(tail -2 "$LAB/out"))"
 
 # --- S10 ---------------------------------------------------------------------------------------------
 repo

@@ -9,7 +9,7 @@ printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-
 here=$(cd "$(dirname "$0")/../.." && pwd)
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/bin" "$stage/lab" "$out"
-cp "$here"/bin/polyship "$here"/bin/merge.sh "$here"/bin/ship.sh "$here"/bin/lib.sh "$stage/bin/"
+cp "$here"/bin/polyship "$here"/bin/agents.sh "$here"/bin/merge.sh "$here"/bin/ship.sh "$here"/bin/lib.sh "$stage/bin/"
 cp "$here/lab/recover.sh" "$stage/lab/"; cp "$here/README.md" "$here/LICENSE" "$stage/"
 echo "${tag#v}" > "$stage/VERSION"
 tar -czf "$out/polyship.tar.gz" -C "$stage" .

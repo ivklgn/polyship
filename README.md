@@ -8,7 +8,7 @@ so `main` never gets a tree that was not tested. Exit code 0 means the branch is
 
 ## How it works
 
-1. **Review.** An agent (Claude Code or Codex) reviews the branch and commits fixes for what it finds.
+1. **Review.** Your selected agent reviews the branch and commits fixes for what it finds.
 2. **Tests.** Your tests run on the branch, outside the queue, so a red branch does not hold anyone up.
 3. **Queue.** The branch waits for the repository lock. Under it, polyship rebases the branch onto `main`, runs
    the tests again and merges with a merge commit. Every first-parent commit of `main` is a tested tree.
@@ -82,7 +82,8 @@ and source; an unknown key or a bad value stops the command with exit 2.
 | `push` | none | A remote. Under the lock: take its target first, push each merge, land only what it took. |
 | `review` | `on` | `off` skips the review step. |
 | `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
-| `agent` | `claude`, else `codex` | The agent for the review and conflicts. |
+| `agent` | `claude`, else `codex` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
+| `model` | CLI default | Model passed to the selected adapter. |
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | A command run under the lock before the merge, for worktrees that skipped `post-start`. |
 | `rounds` | `10` | Merge rounds per run. |
@@ -110,11 +111,51 @@ The session already reviewed its work (for example, an orchestrator ran a review
 polyship ship -o review=off
 ```
 
-Codex does the review and resolves conflicts:
+### Choose the agent
+
+The same agent reviews the branch and resolves rebase conflicts. Built-in names are
+`claude`, `codex`, `opencode` (OpenCode 2.x with `run --standalone --auto`), `agy`
+(Antigravity), `copilot`, `gemini`, `grok` and `zcode` (Z.AI). Install and authenticate
+the CLI you select. OpenCode accepts provider/model IDs from `opencode models`. For
+ZCode itself, select the model in its own configuration.
 
 ```bash
-polyship ship -o agent=codex
+polyship ship -o push=origin -o agent=opencode -o model=opencode/deepseek-v4.1-flash-free
+polyship ship -o agent=agy
+polyship ship -o agent=zcode
 ```
+
+### Connect another CLI
+
+Put an executable named `polyship-agent-NAME` on your PATH and select it with
+`-o agent=NAME`. You can also pass its absolute path, including spaces.
+Built-in names take precedence. The adapter runs in the task worktree once per review
+or conflict. It reads the complete prompt on stdin, writes the assistant's answer
+to stdout and diagnostics to stderr, and waits for the CLI to finish. It inherits
+the optional `SHIP_MODEL` and the repository marker `SHIP_AGENT_RUN`. Forward both
+the working directory and environment to the CLI and its tools.
+
+For example, save this as `~/.local/bin/polyship-agent-cursor` for a Cursor CLI
+installation that provides `cursor-agent --print`:
+
+```bash
+#!/usr/bin/env bash
+set -eu
+args=(--print --force --output-format text)
+[ -z "${SHIP_MODEL:-}" ] || args+=(--model "$SHIP_MODEL")
+exec cursor-agent "${args[@]}" "$(cat)"
+```
+
+```bash
+chmod +x ~/.local/bin/polyship-agent-cursor
+polyship ship -o agent=cursor
+```
+
+A successful process exits zero. A review answer ends with `REVIEW OK` or
+`REVIEW BLOCKED: <reason>`. A conflict requiring the owner ends with
+`OWNER DECISION NEEDED: <A> vs <B>`. For a JSON-producing CLI, extract the final
+assistant answer in the adapter. Keep tool output and progress messages on stderr.
+A nonzero process exit stops shipping, even if the output contains an approval.
 
 The team merges into `develop`, not `main`:
 
