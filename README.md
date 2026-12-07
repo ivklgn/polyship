@@ -128,7 +128,8 @@ polyship ship -o agent=zcode
 ### Connect another CLI
 
 Put an executable named `polyship-agent-NAME` on your PATH and select it with
-`-o agent=NAME`. You can also pass its absolute path, including spaces.
+`-o agent=NAME`. Names accept ASCII letters, digits, hyphens and underscores.
+You can also pass an absolute executable path, including spaces.
 Built-in names take precedence. The adapter runs in the task worktree once per review
 or conflict. It reads the complete prompt on stdin, writes the assistant's answer
 to stdout and diagnostics to stderr, and waits for the CLI to finish. It inherits
