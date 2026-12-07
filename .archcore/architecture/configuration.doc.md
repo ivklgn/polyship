@@ -17,14 +17,15 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 
 ## Ship (bin/ship.sh)
 - SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes`
-- SHIP_AGENT — `claude` or `codex`, the agent for review and conflicts
+- SHIP_AGENT — the built-in name, adapter name on PATH (`polyship-agent-NAME`), or absolute adapter path for review and conflicts.
+- SHIP_MODEL — optional model ID passed to that adapter.
 - SHIP_REVIEW — `0` skips the review step
 - SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; a review skill can be named here
 - SHIP_ROUNDS — merge rounds per ship.sh run; default 10
 - SHIP_AGENT_RUN — set by ship.sh for its agent runs to this repository's git common dir; merge.sh refuses to run in that repository
 
 ## Arguments (bin/polyship)
-`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; a key without an argument leaves its variable unset, so a variable in the caller's shell does not reach the scripts. Keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
+`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; a key without an argument leaves its variable unset, so a variable in the caller's shell does not reach the scripts. Keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, model → SHIP_MODEL, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
 
 ## Install (install.sh)
 - POLYSHIP_VERSION — the release to install, `vX.Y.Z`; default `latest`

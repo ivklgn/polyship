@@ -11,9 +11,9 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 
 ## Surface
 - Invocation: `ship.sh`, no arguments, inside a worktree on a branch other than the target.
-- Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
+- Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_MODEL`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
 - Files: reads merge.sh's moves log `<git-common-dir>/wt-merge.moves`; the conflict prompt tells the agent to append a skipped duplicate to `<git-dir>/merge-dropped`.
-- Agent subprocess: `claude -p --permission-mode bypassPermissions` or `codex exec --dangerously-bypass-approvals-and-sandbox`, prompt on stdin. Codex's workspace-write sandbox keeps a worktree's git dir read-only, so the agent could not commit or finish a rebase in it (R22).
+- Agent subprocess: @bin/agents.sh resolves a built-in, an executable `polyship-agent-NAME` on PATH, or an explicitly named absolute executable. The adapter runs in the current worktree with one prompt on stdin, the optional `SHIP_MODEL`, and `SHIP_AGENT_RUN`. External adapters receive no arguments. The adapter forwards the environment to its agent tools, returns the final answer on stdout, writes diagnostics on stderr and waits for completion.
 - Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`; `ship.log`, the whole output of the last run; `ship-result`, one line `<exit code> <time> <branch>` of the last run.
 - Verdict lines the agent ends with: `REVIEW OK`, `REVIEW BLOCKED: <reason>`, `OWNER DECISION NEEDED: <A> vs <B>`.
 - Exit codes: 0, 1, 2, 3, 4, 5. Events: `ship-round`, `ship-conflict`, `ship-fence-pass`, `ship-exit`.
@@ -31,7 +31,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 10. WHEN the target moved and every step is a line of the moves log, with remotes and hooks unchanged, ship.sh MUST continue (R8).
 11. WHEN that chain is incomplete, ship.sh MUST read the fence again under the merge lock before its verdict.
 12. WHEN merge.sh exits 5, ship.sh MUST exit 5 without another round.
-13. ship.sh MUST pass the agent's prompt on stdin and tee its output to the log named in Surface.
+13. ship.sh MUST pass the prompt to the adapter on stdin and read verdicts only from its stdout. After checking the fence, a failed adapter must stop the run with exit 1 regardless of its output.
 14. WHEN a rebase is open at the start, ship.sh MUST remove that rebase's locks older than `MERGE_STALE_INDEX_LOCK` seconds (R10).
 15. WHEN ship.sh rebases the branch before the tests, it MUST record the branch tip first (R1b).
 16. ship.sh MUST set `SHIP_AGENT_RUN` to this repository's git common dir for every agent run (R8c, R8d).
@@ -52,7 +52,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Constraint: one agent call per step and no retry of the agent; only the merge loops, `SHIP_ROUNDS` rounds.
 - Constraint: the agent runs without an allow-list; the fence check is the guard against a moved target, a new remote, or a planted hook.
 - Constraint: a verdict is the last non-empty line exactly; the same phrase quoted inside prose is not a verdict.
-- Constraint: `SHIP_AGENT` is `claude` or `codex`; the default is `claude` when on PATH, else `codex`.
+- Constraint: the default is `claude` when on PATH, else `codex`. Built-ins take precedence over named adapters. An explicit absolute path selects that executable. @README.md lists the built-ins and shows the adapter contract.
 - Constraint: the default `SHIP_TEST` is `wt hook pre-merge --yes`, the adopter's own gate.
 - Constraint: a rebase counts as finished when no step is left, the branch is at HEAD, HEAD is not its old tip, and the tree is clean.
 - Constraint: when the rebase before the tests conflicts, the adopter's `pre-merge` hook is the only test of that branch; an adopter without one lands it untested.

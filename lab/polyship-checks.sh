@@ -24,7 +24,7 @@ data="$HOME/.local/share/polyship"; P="$HOME/.local/bin/polyship"
 
 # a source tree: the real launcher and packaging, stub scripts
 S="$LAB/src"; mkdir -p "$S/bin" "$S/lab" "$S/.github/scripts"
-cp "$HERE/bin/polyship" "$HERE/bin/lib.sh" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
+cp "$HERE/bin/polyship" "$HERE/bin/agents.sh" "$HERE/bin/lib.sh" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
 cp "$HERE/README.md" "$HERE/LICENSE" "$S/"
 for s in ship merge; do
   printf '#!/usr/bin/env bash\necho "dir=$(cd "$(dirname "$0")" && pwd)"\necho "pwd=$PWD"\nenv | grep -E "^(MERGE|SHIP)_" | sort\necho "args=$*"\n' > "$S/bin/$s.sh"
@@ -39,7 +39,7 @@ rc=0; pkg 0.2 || rc=$?; [ $rc != 0 ] && [ ! -e "$LAB/rel/0.2/polyship.tar.gz" ] 
 rc=0; pkg v0.2.0 || rc=$?
 list=$(tar -tzf "$LAB/rel/v0.2.0/polyship.tar.gz" 2>/dev/null | sed 's#^\./##' | grep -v -e '/$' -e '^$' | LC_ALL=C sort | tr '\n' ' ')
 sum=$(cd "$LAB/rel/v0.2.0" && shasum -a 256 -c checksums.txt 2>&1)
-[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/lib.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
+[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
   ok "P1 v0.2.0: the archive holds bin/, lab/recover.sh, VERSION; checksums.txt matches" || bad "P1 package: exit $rc, files: $list, sum: $sum"
 
 # --- P2 ----------------------------------------------------------------------------------------------
@@ -67,8 +67,8 @@ inst v0.3.0
 out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 "$P" ship -o push=origin -o review_how='with /x y' -o rounds=4 2>&1)
 printf '%s\n' "$out" | grep -qx MERGE_PUSH=origin && printf '%s\n' "$out" | grep -qx 'SHIP_REVIEW_HOW=with /x y' && printf '%s\n' "$out" | grep -qx SHIP_ROUNDS=4 &&
   ok "P5 -o push, review_how, rounds reach ship.sh" || bad "P5 flags: $out"
-out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 MERGE_PREPARE='touch x' "$P" ship 2>&1)
-! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^MERGE_PREPARE=' && ok "P5 the caller's MERGE_PUSH, SHIP_REVIEW, MERGE_PREPARE do not reach ship.sh" || bad "P5 env leak: $out"
+out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other SHIP_MODEL=ambient MERGE_PREPARE='touch x' "$P" ship 2>&1)
+! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^SHIP_AGENT=\|^SHIP_MODEL=\|^MERGE_PREPARE=' && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
 out=$(cd "$A" && "$P" ship -o review=off 2>&1); printf '%s\n' "$out" | grep -qx SHIP_REVIEW=0 && ok "P5 review=off: SHIP_REVIEW=0" || bad "P5 review: $out"
 
 # --- P6 ----------------------------------------------------------------------------------------------
@@ -80,10 +80,11 @@ mkdir "$LAB/plain"; rc=0; (cd "$LAB/plain" && "$P" ship) >/dev/null 2>&1 || rc=$
 [ "$p6" = ok ] && ok "P6 refusals exit 2: unknown key, no '=', bad on/off, number, agent, command, argument, -C, no worktree" || bad "P6 $p6"
 
 # --- P7 ----------------------------------------------------------------------------------------------
-out=$("$P" config -o review=off -o push=origin)
-[ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 9 ] && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
+out=$("$P" config -o review=off -o push=origin -o agent=opencode -o model=provider/model)
+[ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 10 ] && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tpush\torigin\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\trounds\t\tdefault')" &&
-  ok "P7 config: 9 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
+  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tagent\topencode\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tmodel\tprovider/model\tflag')" &&
+  ok "P7 config: 10 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
 
 # --- P8 ----------------------------------------------------------------------------------------------
 out=$(cd "$A" && "$P" merge -o push=origin --no-squash 2>&1)

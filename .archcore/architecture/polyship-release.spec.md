@@ -15,7 +15,7 @@ Normative for what one polyship release publishes, what `@install.sh` does with 
 
 - Trigger: a pushed tag `vMAJOR.MINOR.PATCH` without a suffix; workflow `@.github/workflows/release.yml`; checks `@.github/workflows/ci.yml` on `macos-latest` and `ubuntu-latest`.
 - Build: `@.github/scripts/package.sh vX.Y.Z <out dir>`.
-- Assets: `polyship.tar.gz` (`bin/polyship`, `bin/merge.sh`, `bin/ship.sh`, `bin/lib.sh`, `lab/recover.sh`, `VERSION`, `README.md`, `LICENSE` at the archive root) and `checksums.txt` with the line `<sha256>  polyship.tar.gz`.
+- Assets: `polyship.tar.gz` (`bin/polyship`, `bin/merge.sh`, `bin/ship.sh`, `bin/lib.sh`, `bin/agents.sh`, `lab/recover.sh`, `VERSION`, `README.md`, `LICENSE` at the archive root) and `checksums.txt` with the line `<sha256>  polyship.tar.gz`.
 - URLs: `https://github.com/ivklgn/polyship/releases/download/vX.Y.Z/<asset>` and `…/releases/latest/download/<asset>`.
 - Installer inputs: `POLYSHIP_VERSION` (default `latest`), `POLYSHIP_INSTALL_DIR` (default `~/.local/bin`), `POLYSHIP_BASE_URL` (a fork or a local build), `XDG_DATA_HOME`.
 - Install layout: `${XDG_DATA_HOME:-~/.local/share}/polyship/<X.Y.Z>/` and the link `<install dir>/polyship` → `<X.Y.Z>/bin/polyship`.

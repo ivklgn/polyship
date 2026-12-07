@@ -665,6 +665,15 @@ STUB
 chmod +x "$LAB/cstub/codex"
 rc=0; (cd "$LAB/r.s1" && PATH="$LAB/cstub:$PATH" SHIP_AGENT=codex SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r22.log" 2>&1) || rc=$?
 [ $rc = 0 ] && git -C "$LAB/r" show "$T:f.txt" | grep -qx "b main s1" && ok "R22 SHIP_AGENT=codex resolves a conflict: its git writes are not sandboxed away, landed" || bad "R22 SHIP_AGENT=codex conflict: ship.sh exit $rc ($(grep 'ship:\|fatal' "$LAB/r22.log" | tail -1))"
+# A CLI may emit its final response before reporting a transport or quota failure.
+# Replaying that output must stop before the merge, even when it ends in approval.
+repo; branch s1
+echo s1 >> "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam 's1: edit the shared file'
+t0=$(git -C "$LAB/r" rev-parse HEAD)
+stub 'echo REVIEW OK; exit 7'
+rc=0; (cd "$LAB/r.s1" && PATH="$LAB/stub:$PATH" SHIP_AGENT=claude SHIP_TEST=true "$BIN/ship.sh" > "$LAB/adapter.log" 2>&1) || rc=$?
+[ "$rc" = 1 ] && [ "$(git -C "$LAB/r" rev-parse HEAD)" = "$t0" ] && grep -q 'exit 7' "$LAB/adapter.log" &&
+  ok "adapter failure after REVIEW OK: target unmoved" || bad "adapter failure after REVIEW OK: ship.sh exit $rc"
 # R16: lab/race.sh draws a session's plan from RANDOM in the parent shell: one SEED, one plan (bash 3.2 did not advance
 # RANDOM inside $(...), so the same seed gave other plans and the before/after pairs compared other tasks)
 # a vendored copy has no lab/race.sh: nothing to check there

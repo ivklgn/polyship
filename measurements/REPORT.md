@@ -505,3 +505,12 @@ which fails on the bin/ before it).
 
 The paired run is on one machine with the same seeds; host load moved between 3 and 11 during it, so the time
 difference is load, not the change. An unpaired ship run earlier the same day under load 6-11 gave landed 961, p95 34.1 s.
+
+## 2026-12-07 CLI agent adapters
+
+Both modes ran with ten worktrees per seed. The harness checked the merged files, target history, tests and queue. [Raw events and reproduction commands](2026-12-07/README.md).
+
+| Mode | Runs | Sessions | Session outcomes | Invariant violations |
+|---|---:|---:|---|---:|
+| `lock` | 100 | 1,000 | 40 gave-up, 960 landed | 0 |
+| `ship` | 100 | 1,000 | 44 gave-up, 956 landed | 0 |
