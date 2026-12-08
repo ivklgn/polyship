@@ -60,7 +60,8 @@
 #       ship.sh runs it without one (the real sandbox on macOS with codex, an imitation of its refusal elsewhere).
 #   R23 merge.sh skips the pre-merge hook only for the commit and the target ship.sh's gate passed (MERGE_TESTED):
 #       skipped for exactly that pair (R23); run when it names another commit (R23b), when the target it names is
-#       not in the branch, so wt merge rebases (R23c), and when a rejected push merges again on top (R23d).
+#       not in the branch, so wt merge rebases (R23c), when a rejected push merges again on top (R23d), when the
+#       target moves between merge.sh's check and the rebase (R23e), and for an uncommitted change (R23f).
 #
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
@@ -659,6 +660,28 @@ rc=0; (cd "$LAB/r.s1" && MERGE_PUSH=origin MERGE_TESTED="$h $t0" "$BIN/merge.sh"
 [ $rc = 0 ] && [ -f "$LAB/raced" ] && [ "$(runs)" = 1 ] && on_origin g.txt && on_origin y.txt && in_step &&
   ok "R23d a rejected push: merged again on top, and the hook ran on that tree" || bad "R23d merge.sh exit $rc, raced? $([ -f "$LAB/raced" ] && echo yes || echo no), hook runs $(runs) (want 1) ($(tail -1 "$LAB/r23d.log"))"
 rm -f "$LAB/raced" "$LAB/r/.git/hooks/pre-push"
+# R23e: an outsider commits on the target after merge.sh compared it and before wt merge's rebase (the window of R8e,
+# here with a change of content): the branch is rebased onto a target the gate never saw, so that tree is tested
+# (review of 2026-12-08: with the hook skipped it landed untested)
+gated s1; h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T")
+realwt=$(command -v wt); rm -rf "$LAB/wtwrap"; mkdir -p "$LAB/wtwrap"
+cat > "$LAB/wtwrap/wt" <<WT
+#!/usr/bin/env bash
+if [ "\$1" = merge ] && [ ! -f "$LAB/wtwrap/moved" ]; then
+  touch "$LAB/wtwrap/moved"; (cd "$LAB/r" && echo o > o.txt && git add o.txt && git commit -qm "outsider: o")
+fi
+exec "$realwt" "\$@"
+WT
+chmod +x "$LAB/wtwrap/wt"
+rc=0; (cd "$LAB/r.s1" && PATH="$LAB/wtwrap:$PATH" MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23e.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ "$(runs)" = 1 ] && git -C "$LAB/r" cat-file -e "$T:g.txt" && git -C "$LAB/r" cat-file -e "$T:o.txt" &&
+  ok "R23e the target moved between merge.sh's check and the rebase: the rebased tree was tested" || bad "R23e merge.sh exit $rc, hook runs $(runs) (want 1) ($(tail -1 "$LAB/r23e.log"))"
+# R23f: an uncommitted change in the worktree by the time of the lock (an editor, a file the gate itself wrote): wt merge
+# commits it, so what lands is not the commit the gate passed, and it is tested
+gated s1; h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T"); echo late >> "$LAB/r.s1/g.txt"
+rc=0; (cd "$LAB/r.s1" && MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23f.log" 2>&1) || rc=$?
+{ [ "$(runs)" = 1 ] || ! git -C "$LAB/r" show "$T:g.txt" 2>/dev/null | grep -q late; } &&
+  ok "R23f an uncommitted change under the lock: not landed without the hook (merge.sh exit $rc, hook runs $(runs))" || bad "R23f an uncommitted change landed untested: merge.sh exit $rc, hook runs $(runs)"
 # R21: a SIGKILL inside ship.sh's rebase before the tests (lab/kill-stress.sh, about 3 in 550 reps) can leave git state
 # that every later round trips on, though the branch never moved and the tree is clean: CHERRY_PICK_HEAD (and its .lock)
 # with no rebase open ("a git operation is already in progress"), or a rebase-merge/ cut short, without head-name
