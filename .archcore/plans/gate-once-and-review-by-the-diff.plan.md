@@ -26,33 +26,35 @@ The repeat stays when the commit is not the one tested: the target moved, the re
 
 ### Phase 1: The gate runs once on a commit it already passed
 
-1. [ ] T1 Record the commit and the target in `<git-dir>/ship-tested` after the default gate passes
+Built on 2026-12-08 otherwise than T1–T3 say, after a review by two models: no record file. ship.sh hands merge.sh the gate's commit in the environment (`MERGE_TESTED`), and merge.sh first calls `wt merge --no-hooks --no-commit --no-rebase`, which lands that commit as it is or refuses; a refused call is followed by the ordinary merge. The checks are S11–S14 in `lab/ship-checks.sh` and R23–R23f in `lab/recover.sh`.
+
+1. [x] T1 Record the commit and the target in `<git-dir>/ship-tested` after the default gate passes
 
    - files: @bin/ship.sh @lab/ship-checks.sh @.archcore/architecture/ship-sh.spec.md
    - covers: none
    - done when: `lab/ship-checks.sh` prints `PASS S11` (the record holds HEAD and the target after a green hook; no record when `SHIP_TEST` is set, when the tests were skipped, or left from an earlier run)
-   - proof: —
+   - proof: `PASS S11` twice and `PASS S12` four times in `lab/ship-checks.sh`; the record is `MERGE_TESTED`, the commit alone
 
-2. [ ] T2 Skip the pre-merge hook in merge.sh when the record names HEAD and the target
+2. [x] T2 Skip the pre-merge hook in merge.sh when the record names HEAD and the target
 
    - files: @bin/merge.sh @lab/ship-checks.sh @.archcore/architecture/merge-sh.spec.md
    - covers: none
    - done when: `lab/ship-checks.sh` prints `PASS S12` (a counting hook ran once, the branch landed, the merge commit's tree equals the tested commit's)
-   - proof: —
+   - proof: `PASS S11 the gate ran once, for the target; the merge commit holds the tested tree`; `PASS R23` for `main`, `master`, `develop`
 
-3. [ ] T3 Run the gate under the lock whenever the commit or the target differs from the record
+3. [x] T3 Run the gate under the lock whenever the commit or the target differs from the record
 
    - files: @bin/merge.sh @lab/recover.sh
    - covers: none
    - done when: `lab/recover.sh` prints `PASS R23` (the target moved after the tests; a record naming another commit; a rejected push merged again on top: the hook ran under the lock each time)
-   - proof: —
+   - proof: `PASS R23b`–`R23f` for the three targets: another commit, a target not in the branch, a rejected push, a target that moves after merge.sh's check, an uncommitted change
 
-4. [ ] T4 Run the adopter's post-merge hook once when the pre-merge hook is skipped
+4. [x] T4 Run the adopter's post-merge hook once when the pre-merge hook is skipped
 
    - files: @bin/merge.sh @lab/ship-checks.sh
    - covers: none
    - done when: `lab/ship-checks.sh` prints `PASS S13` (a `[post-merge]` command left its mark once in the target's worktree)
-   - proof: —
+   - proof: `PASS S13` twice: once after a skipped hook, once after an ordinary merge
 
 5. [ ] T5 Let race.sh ship with the hook as the test, run both modes, add the report line
 
@@ -61,12 +63,12 @@ The repeat stays when the commit is not the one tested: the target moved, the re
    - done when: `RUNS=100 N=10 MODE=ship lab/race.sh` with the hook as the test gives 0 violations in `python3 lab/summary.py`, and `MODE=lock` the same
    - proof: —
 
-6. [ ] T6 Say in the README, the diagram and the limits that the gate repeats only after a rebase
+6. [x] T6 Say in the README, the diagram and the limits that the gate repeats only after a rebase
 
    - files: @README.md @docs/how-it-works.svg @docs/how-it-works.html @.archcore/architecture/known-limits.doc.md @.archcore/architecture/configuration.doc.md
    - covers: none
    - done when: `grep -c "runs before the queue and again under the lock" README.md` prints 0
-   - proof: —
+   - proof: the grep prints 0 (2026-12-08)
 
 ### Phase 2: The project decides when the review runs
 
