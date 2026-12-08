@@ -221,6 +221,14 @@ gate "$LAB/r.s1"
 hooks
 gate "$LAB/r.s1" SHIP_TEST=true
 [ $rc = 0 ] && [ "$(pre)" = "main " ] && landed s1.txt && ok "S12 SHIP_TEST set: the hook ran under the lock" || bad "S12 SHIP_TEST set: exit $rc, hook runs '$(pre)'"
+[ "$(post)" = "$(cd "$LAB/r" && pwd -P) " ] && ok "S13 the post-merge hook ran once after a merge that ran its hooks" || bad "S13 post-merge runs after an ordinary merge: '$(post)'"
+hooks; echo m > "$LAB/r/m.txt"; git -C "$LAB/r" add m.txt; git -C "$LAB/r" commit -qm "main: m"   # the target moved before ship: a clean rebase, then the gate
+gate "$LAB/r.s1"
+[ $rc = 0 ] && [ "$(pre)" = "main " ] && landed s1.txt && landed m.txt && ok "S11 a branch rebased before the gate: the gate ran once, on the rebased commit" || bad "S11 rebased before the gate: exit $rc, hook runs '$(pre)' (want 'main ')"
+hooks # the gate's first run commits on the branch: what lands is not the commit it tested
+printf '#!/bin/sh\n[ -f %s/moved ] && exit 0; touch %s/moved; echo g > gate.txt && git add gate.txt && git commit -qm "s1: written by the gate"\n' "$LAB" "$LAB" > "$LAB/bin/also"
+gate "$LAB/r.s1"
+[ $rc = 0 ] && [ "$(pre)" = "main main " ] && landed gate.txt && ok "S12 the gate itself committed: the hook ran again on that commit" || bad "S12 gate committed: exit $rc, hook runs '$(pre)' (want 'main main ')"
 hooks # the hook's first run lands another session's commit on the target
 printf '#!/bin/sh\n[ -f %s/moved ] && exit 0; touch %s/moved; cd %s/r && echo m > m.txt && git add m.txt && git commit -qm "main: m"\n' "$LAB" "$LAB" "$LAB" > "$LAB/bin/also"
 gate "$LAB/r.s1"
@@ -238,6 +246,15 @@ ship "$LAB/r.s1"
 repo
 ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='sleep 1; exit 3'
 [ $rc = 1 ] && grep -Eqx 'ship: time: rebase 0 s, tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
+repo
+ship "$LAB/r.s1" STUB_REVIEW='sleep 3; echo REVIEW OK' SHIP_TEST='sleep 1'
+set -- $(sed -n 's/^ship: time: review \([0-9]*\) s, rebase [0-9]* s, tests \([0-9]*\) s, merge [0-9]* s$/\1 \2/p' "$LAB/out")
+[ $rc = 0 ] && [ "${1:-0}" -ge 3 ] && [ "${2:-0}" -ge 1 ] && [ "${2:-9}" -lt "${1:-0}" ] && ok "S14 each stage has its own seconds, not the time since the start" || bad "S14 stage seconds: $(grep 'ship: time' "$LAB/out")"
+repo; git init -q --bare "$LAB/origin.git"; git -C "$LAB/r" remote add origin "$LAB/origin.git"; git -C "$LAB/r" push -q origin main
+git -C "$LAB/r.s1" reset -q --hard main   # already on the target: with MERGE_PUSH ship.sh still runs merge.sh, which can wait for the lock
+ship "$LAB/r.s1" MERGE_PUSH=origin
+[ $rc = 0 ] && grep -Eqx 'ship: time: merge [0-9]+ s' "$LAB/out" && ok "S14 the merge of an already landed branch is timed" || bad "S14 already landed: exit $rc ($(grep 'ship: time' "$LAB/out"))"
+rm -rf "$LAB/origin.git"
 repo # another merge holds the lock for 2 s
 perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); open(my $r, ">", shift); close $r; sleep 2' "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock" "$LAB/held" &
 until [ -f "$LAB/held" ]; do sleep 0.1; done
