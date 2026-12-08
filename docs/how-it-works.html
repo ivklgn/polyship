@@ -61,7 +61,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 960 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="how-it-works-title how-it-works-desc">
         <title id="how-it-works-title">How ship.sh lands a branch</title>
-        <desc id="how-it-works-desc">Many agents work in parallel worktrees; each commits, gets an optional agent review and runs the tests, then waits for one repository lock, under which merge.sh rebases onto the target, runs the pre-merge tests again and brings the branch into the target with a merge commit; a rebase conflict releases the lock, an agent resolves it and the branch queues again, or the owner is asked when two product behaviors are incompatible.</desc>
+        <desc id="how-it-works-desc">Many agents work in parallel worktrees; each commits, gets an optional agent review and runs the tests, then waits for one repository lock, under which merge.sh rebases onto the target, runs the pre-merge tests again if the target moved and brings the branch into the target with a merge commit; a rebase conflict releases the lock, an agent resolves it and the branch queues again, or the owner is asked when two product behaviors are incompatible.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -136,10 +136,10 @@
         <text x="144" y="289" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Rebase onto target</text>
         <text x="144" y="305" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">wt merge</text>
 
-        <!-- 5. tests again -->
+        <!-- 5. tests again, when the target moved since the tests before the queue -->
         <rect x="264" y="264" width="160" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="264" y="264" width="160" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="344" y="289" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tests again</text>
+        <text x="344" y="289" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tests, if target moved</text>
         <text x="344" y="305" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">[pre-merge] hook</text>
 
         <!-- 6. merge commit -->

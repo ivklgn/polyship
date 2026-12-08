@@ -12,6 +12,8 @@
 #   RUNS=20 SEED=1 N=8 OUT=/tmp/race.jsonl lab/race.sh
 #   BIN=<dir> lab/race.sh    run another copy of merge.sh / ship.sh (default: bin/ of this checkout)
 #   PUSH=1 lab/race.sh       main is also on a bare remote, and every merge goes through MERGE_PUSH=origin
+#   GATE=hook lab/race.sh    MODE=ship tests with the pre-merge hook, ship.sh's default, not with a command of its own:
+#                            the path where merge.sh skips the hook for a commit the gate already passed
 #
 # The seed fixes the plan (who edits what, who flakes, who is killed and when), not the interleaving:
 # the OS scheduler still decides who wins the lock, so a failed seed may pass on a rerun. This stand is a smoke and
@@ -52,6 +54,7 @@ P_DEP=${P_DEP:-0}       # % of sessions that need another session's change
 P_DUP=${P_DUP:-0}       # % of sessions that duplicate an earlier session's edits
 DEP_POLICY=${DEP_POLICY:-rebase}; DEP_WAIT=${DEP_WAIT:-60}
 DEADLINE=${DEADLINE:-300}
+GATE=${GATE:-}          # hook: ship.sh's default gate; unset: SHIP_TEST, as every seed before 2026-12-08 ran
 OUT=${OUT:-/tmp/race.$MODE.jsonl}
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
@@ -71,6 +74,11 @@ setup() {
   cat > scripts/suite.sh <<'EOF'
 #!/usr/bin/env bash
 b=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+# GATE=hook: one hook command serves the run before the queue and the one under the lock; the latter has merge.sh above it
+if [ "$1" = hook ]; then k=pre; p=$$
+  while [ "${p:-1}" -gt 1 ]; do case "$(ps -o command= -p "$p" 2>/dev/null)" in *merge.sh*) k=merge; break ;; esac; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done
+  set -- "$k"
+fi
 if [ "$1" = merge ]; then
   # a section left by a SIGKILLed suite is not an overlap: only a live pid counts. A live suite whose wt was
   # SIGKILLed (wt runs hooks in their own process group, so they outlive it) is an orphan: counted apart.
@@ -89,7 +97,7 @@ if [ -f removes-api ] && ls uses-api-* >/dev/null 2>&1; then echo "suite: a call
 exit 0
 EOF
   chmod +x scripts/suite.sh
-  printf '[pre-merge]\nsuite = "scripts/suite.sh merge"\n' > .config/wt.toml
+  printf '[pre-merge]\nsuite = "scripts/suite.sh %s"\n' "$([ "$GATE" = hook ] && echo hook || echo merge)" > .config/wt.toml
   git add -A && git commit -qm init
   wt config approvals add --yes >/dev/null 2>&1 || true
   # The stub agent for ship.sh: answers a review with REVIEW OK, a conflict with a resolution that keeps both sides.
@@ -168,7 +176,8 @@ session() { # <i>
     fi
     sz=0; [ ! -f "$LAB/$(basename "$p").log" ] || sz=$(wc -c < "$LAB/$(basename "$p").log")  # this attempt's output starts here
     case $MODE in
-      ship) attempt "$p" env SHIP_REVIEW=0 SHIP_AGENT=claude SHIP_TEST="scripts/suite.sh pre" "$BIN/ship.sh" ;;
+      ship) if [ "$GATE" = hook ]; then attempt "$p" env SHIP_REVIEW=0 SHIP_AGENT=claude "$BIN/ship.sh"
+            else attempt "$p" env SHIP_REVIEW=0 SHIP_AGENT=claude SHIP_TEST="scripts/suite.sh pre" "$BIN/ship.sh"; fi ;;
       lock) attempt "$p" "$BIN/merge.sh" ;;
       bare) attempt "$p" wt merge --yes --no-remove --no-squash ;;
     esac

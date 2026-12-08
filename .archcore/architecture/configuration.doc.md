@@ -14,9 +14,10 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 - MERGE_PREPARE — `sh -c` command run under the lock before the merge, for worktrees that skipped `post-start`
 - MERGE_STALE_INDEX_LOCK — seconds after which an `index.lock`, the target's ref lock, `packed-refs.lock` or an open rebase's branch ref lock counts as left by a killed git command (default 60, `@bin/merge.sh`, `@bin/ship.sh`)
 - MERGE_EVENTS — file that receives JSON lines of lab events; unset outside the lab
+- MERGE_TESTED — set by ship.sh for merge.sh: the commit its gate passed and the target that was in it; for that pair merge.sh skips the `pre-merge` hook. Not a setting: `@bin/polyship` and ship.sh drop a value from the caller's shell
 
 ## Ship (bin/ship.sh)
-- SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes`
+- SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes --target=<target>`. Set to another command, the hook also runs under the lock
 - SHIP_AGENT — the built-in name, adapter name on PATH (`polyship-agent-NAME`), or absolute adapter path for review and conflicts.
 - SHIP_MODEL — optional model ID passed to that adapter.
 - SHIP_REVIEW — `0` skips the review step
@@ -35,7 +36,8 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 
 ## Worktrunk hooks (the adopter's `.config/wt.toml`)
 - `[post-start]` — commands that prepare a new worktree (dependency install)
-- `[pre-merge]` — the gate run on the rebased tree under the lock, before the merge commit
+- `[pre-merge]` — the gate: run before the queue, and again under the lock only when the commit or the target there is not the one it passed
+- `[post-merge]` — run after the merge in the target's checkout, by `wt merge` or, after a skipped gate, by merge.sh
 
 ## Lab inputs
 - RUNS, N, MODE, SEED, OUT, FILES, EDITS, LINES, P_DEP, P_DUP, DEP_POLICY, DEP_WAIT (`@lab/race.sh`); PUSH (`@lab/race.sh`); SUITE, START_WINDOW, CAP, CLUSTERS, BIN, SHIP_AGENT_MODEL, SHIP_AGENT_EFFORT, SWARM_AGENT, SWARM_REVIEW, SWARM_PUSH (`@lab/swarm.sh`); REPS, LAB (`@lab/suite-time.sh`); REPS, W, MERGE_SH (`@lab/lock.sh`); BIN (`@lab/recover.sh`); N, SUITE_SLEEP, BAD (`@lab/merge-batch.sh`); HOME, POLYSHIP_BASE_URL (`@lab/polyship-checks.sh`, both set to throwaway paths)

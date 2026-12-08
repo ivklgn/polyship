@@ -97,7 +97,7 @@ ship "$LAB/r.s1" STUB_REVIEW='git remote add evil /tmp/evil; echo REVIEW OK'
 git -C "$LAB/r" remote remove evil
 ship "$LAB/r.s1" STUB_REVIEW='h=$(git rev-parse --git-common-dir)/hooks; mkdir -p "$h"; printf "#!/bin/sh\n" > "$h/pre-push"; echo REVIEW OK'
 [ $rc = 4 ] && unmoved && ok "S5 a hook planted by the agent: exit 4" || bad "S5 hook planted: exit $rc"
-rm -f "$(git -C "$LAB/r" rev-parse --git-common-dir)/hooks/pre-push" "$LAB/calls"
+rm -f "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/hooks/pre-push" "$LAB/calls"
 ship "$LAB/r.s1" STUB_REVIEW='git update-ref refs/heads/main HEAD; echo REVIEW OK'
 [ $rc = 4 ] && [ "$(git -C "$LAB/r" rev-parse main)" = "$(git -C "$LAB/r.s1" rev-parse HEAD)" ] && [ "$(calls)" = 1 ] &&
   ok "S5 the target moved by the agent: exit 4, no merge after it" || bad "S5 target moved: exit $rc"
@@ -239,7 +239,8 @@ repo
 ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='sleep 1; exit 3'
 [ $rc = 1 ] && grep -Eqx 'ship: time: tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
 repo # another merge holds the lock for 2 s
-perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); print "ready\n"; close(STDOUT); sleep 2' "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock" | head -1 >/dev/null
+perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); open(my $r, ">", shift); close $r; sleep 2' "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock" "$LAB/held" &
+until [ -f "$LAB/held" ]; do sleep 0.1; done
 ship "$LAB/r.s1" SHIP_REVIEW=0
 [ $rc = 0 ] && grep -Eq '^merge: got the merge lock after [1-9][0-9]* s' "$LAB/out" && ok "S14 merge.sh says how long it waited for the lock" || bad "S14 lock wait: exit $rc ($(grep 'merge lock' "$LAB/out"))"
 

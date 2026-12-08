@@ -12,13 +12,14 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 ## Surface
 - Invocation: `merge.sh [wt-merge flags]`, inside the worktree whose branch is to land; no target argument.
 - Inputs: `MERGE_TARGET`, `MERGE_PUSH`, `MERGE_PREPARE`, `MERGE_STALE_INDEX_LOCK`, `MERGE_EVENTS` (headers of `@bin/lib.sh`, `@bin/merge.sh`).
+- Input from ship.sh only: `MERGE_TESTED`, `<commit> <target>`, the commit its gate passed and the target that was in it; `@bin/polyship` unsets it.
 - Lock: `<git-common-dir>/wt-merge.lock`, held by `flock(2)` on fd 9; its text names the holder for the waiting message.
 - Tip record: `<git-dir>/merge-orig`, written by `record_tip` and read by `landed` in `@bin/lib.sh`.
 - Drop record: `<git-dir>/merge-dropped`, the commits the agent skipped as already on the target; read by `landed`, removed with `merge-orig`.
 - Moves log: `<git-common-dir>/wt-merge.moves`, one `<from> <to>` line per target move made under the lock; read by ship.sh's fence.
 - Pending record: `<git-common-dir>/wt-merge.pending`, the target and the branch before `wt merge`; removed on every exit, so it outlives only a killed merge.sh.
 - Exit codes: 0, 1, 2, 5; otherwise the code of `wt merge`.
-- Events when `MERGE_EVENTS` is set: `lock-wait`, `lock-taken`, `index-lock-removed`, `ref-lock-removed`, `target-resynced`, `target-pulled`, `target-pushed`, `push-rejected`, `merge-done` with `rc`.
+- Events when `MERGE_EVENTS` is set: `lock-wait`, `lock-taken`, `index-lock-removed`, `ref-lock-removed`, `target-resynced`, `target-pulled`, `target-pushed`, `push-rejected`, `hook-skipped`, `merge-done` with `rc`.
 
 ## Normative Behavior
 1. WHEN merge.sh starts, it MUST take an exclusive `flock` on the lock file before any git write.
@@ -27,7 +28,7 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 4. WHEN the target's checkout index equals a recent target tree that is an ancestor of the target, merge.sh MUST sync that checkout.
 5. WHEN the lock is taken, merge.sh MUST record the branch tip in `merge-orig` unless HEAD is already on the target.
 6. WHEN `MERGE_PREPARE` is set, merge.sh MUST run it with `sh -c` under the lock before `wt merge`.
-7. merge.sh MUST call `wt merge --yes --no-remove --no-squash --no-ff <target>` with its own arguments appended as flags.
+7. merge.sh MUST call `wt merge --yes --no-remove --no-squash --no-ff <target>` with its own arguments appended as flags, and `--no-hooks` only under behavior 22.
 8. WHEN `wt merge` exits 0, merge.sh MUST run `landed` and return its code.
 9. WHEN `wt merge` exits 5, merge.sh MUST return 1.
 10. WHEN `wt merge` exits with another non-zero code, merge.sh MUST return that code unchanged.
@@ -42,6 +43,11 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 19. WHEN the local target is ahead only by recorded moves, merge.sh MUST push it before merging (R19e).
 20. WHEN `MERGE_PUSH` is set and this merge moved the target, merge.sh MUST push the new target, also when `landed` returns 5 (R19h).
 21. WHEN the push is rejected because the remote's target moved, merge.sh MUST put the target and its checkout back, record that move, and merge again on top, up to 5 tries (R19c).
+22. WHEN `MERGE_TESTED` names HEAD and the target and the target is an ancestor of HEAD, merge.sh MUST pass `--no-hooks` to `wt merge` (R23).
+23. WHEN `MERGE_TESTED` names another commit or another target, merge.sh MUST let `wt merge` run the pre-merge hook (R23b, R23d).
+24. WHEN the target `MERGE_TESTED` names is not an ancestor of HEAD, merge.sh MUST let `wt merge` run the pre-merge hook (R23c).
+25. WHEN a merge with `--no-hooks` exits 0, merge.sh MUST start `wt hook post-merge --yes --target=<target>` in the target's checkout (S13).
+26. WHEN merge.sh waited for the lock, merge.sh MUST print the seconds it waited (S14).
 
 ## Constraints & Invariants
 - Invariant: two merge.sh processes of one repository are never inside the rebase, hook and fast-forward section at once (`@lab/lock.sh` T1, T2; 0 overlaps, `@measurements/REPORT.md`).
@@ -51,6 +57,7 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 - Constraint: the target is `MERGE_TARGET`, else `wt config state default-branch`; with neither, exit 2 before the lock (`@bin/lib.sh`).
 - Constraint: `--no-squash` is fixed; a squash drops the commit messages that carry the task's intent.
 - Constraint: `--no-ff` is fixed; every first-parent commit of the target is a tree the pre-merge hook tested, and a red commit inside a branch stays on the second parent (R20).
+- Invariant: a skipped hook keeps that: with the target an ancestor of the tested commit, the merge commit's tree is that commit's tree (S11).
 - Invariant: with `MERGE_PUSH`, merge.sh exits 0 only when the remote holds the merge (R19, R19c, R19f).
 - Constraint: the target-checkout sync touches only an index equal to a recent ancestor target tree; a human's staged work stays (R2).
 - Constraint: bash 3.2 compatible; perl provides `flock` and file times; git ≥ 2.40 (`merge-tree --merge-base`).
@@ -75,7 +82,7 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 17. IF the target is any other unrecorded merge commit, THEN merge.sh MUST NOT record it (R19k).
 
 ## Conformance
-An implementation is conformant when it satisfies behaviors 1–21, holds the invariants, and follows failure rules 1–17. `@lab/recover.sh` (R1–R8, R6c, R8b–R8f, R12b, R19–R19k, R20, for `main`, `master` and `MERGE_TARGET=develop`) and `@lab/lock.sh` (T1–T6) are the executable checks; `@.config/wt.toml` runs them on every merge of this repository.
+An implementation is conformant when it satisfies behaviors 1–26, holds the invariants, and follows failure rules 1–17. `@lab/recover.sh` (R1–R8, R6c, R8b–R8f, R12b, R19–R19k, R20, R23–R23d, for `main`, `master` and `MERGE_TARGET=develop`) and `@lab/lock.sh` (T1–T6) are the executable checks; `@.config/wt.toml` runs them on every merge of this repository.
 
 Given a rebase killed at its start and then continued with no commit picked,
 When merge.sh runs again on that branch,

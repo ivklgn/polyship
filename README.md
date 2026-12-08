@@ -10,8 +10,9 @@ so `main` never gets a tree that was not tested. Exit code 0 means the branch is
 
 1. **Review.** Your selected agent reviews the branch and commits fixes for what it finds.
 2. **Tests.** Your tests run on the branch, outside the queue, so a red branch does not hold anyone up.
-3. **Queue.** The branch waits for the repository lock. Under it, polyship rebases the branch onto `main`, runs
-   the tests again and merges with a merge commit. Every first-parent commit of `main` is a tested tree.
+3. **Queue.** The branch waits for the repository lock. Under it, polyship rebases the branch onto `main` and
+   merges with a merge commit. If `main` moved since the tests, the tests run again on the rebased branch first.
+   Every first-parent commit of `main` is a tested tree.
 4. **Conflicts.** If another session touched the same lines, an agent resolves the conflict with the intent from
    the commit messages, and the branch goes back to the queue. If the two sides want different product behavior,
    polyship stops and asks you.
@@ -52,7 +53,7 @@ In your repository, tell Worktrunk how to prepare a worktree and how to test it.
 [post-start]        # runs when a worktree is created
 deps = "npm ci"
 
-[pre-merge]         # the gate: runs before the queue and again under the lock
+[pre-merge]         # the gate: runs before the queue, and again under the lock if main moved since
 test = "npm test"
 ```
 
@@ -170,7 +171,9 @@ Some worktrees skip `post-start` (Codex sessions, a plain `git worktree add`), s
 polyship ship -o prepare='[ -d node_modules ] || npm ci'
 ```
 
-A slow suite: run the fast unit tests before the queue and keep the full suite as the gate under the lock:
+A slow suite runs once per ship when `main` does not move between the tests and the lock. To keep the queue
+clear of red branches at a lower cost, run the fast unit tests before the queue and the full suite as the gate
+under the lock:
 
 ```bash
 polyship ship -o test='npm run test:unit'
@@ -272,7 +275,9 @@ commits, not your chat.
 | 5 | The branch is on the target, but its commits are not. Run the `git reset --hard <tip>` from the message (`git stash -u` first if the tree has changes). | Same. |
 | other | | The code from `wt merge`. |
 
-Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output)
+Every `polyship ship` run ends with one line that says where its time went, for example
+`ship: time: review 29 s, tests 5 s, merge 16 s`; `merge` includes the wait for the lock, which `merge.sh` prints
+by itself. Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output)
 in the worktree's git dir, next to `ship-review.log`, `ship-test.log` and `ship-conflict.log`.
 
 ## How many agents, and how safe
@@ -302,7 +307,7 @@ task's behavior while the tests stay green. The review step and your tests are w
 
 ## Diagrams
 
-![Many agents commit, review and test in parallel worktrees, then wait for one repository lock, under which merge.sh rebases, runs the pre-merge tests again and brings the branch in with a merge commit; a conflict goes to an agent and back to the queue, or to the owner](docs/how-it-works.svg)
+![Many agents commit, review and test in parallel worktrees, then wait for one repository lock, under which merge.sh rebases, runs the pre-merge tests again if the target moved and brings the branch in with a merge commit; a conflict goes to an agent and back to the queue, or to the owner](docs/how-it-works.svg)
 
 ```mermaid
 flowchart LR
