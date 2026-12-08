@@ -58,6 +58,9 @@
 #       uncommitted edit it leaves it alone, exit 2 (R21c) (lab/kill-stress.sh STUCK, about 3 in 550).
 #   R22 SHIP_AGENT=codex finishes a conflict: Codex's workspace-write sandbox keeps a worktree's git dir read-only, so
 #       ship.sh runs it without one (the real sandbox on macOS with codex, an imitation of its refusal elsewhere).
+#   R23 merge.sh skips the pre-merge hook only for the commit and the target ship.sh's gate passed (MERGE_TESTED):
+#       skipped for exactly that pair (R23); run when it names another commit (R23b), when the target it names is
+#       not in the branch, so wt merge rebases (R23c), and when a rejected push merges again on top (R23d).
 #
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
@@ -626,6 +629,36 @@ rc=0; (cd "$LAB/r.s1" && "$BIN/merge.sh" > "$LAB/r20.log" 2>&1) || rc=$?
 red=0; for c in $(git -C "$LAB/r" rev-list --first-parent "$t0..$T"); do [ "$(git -C "$LAB/r" show "$c:state")" = ok ] || red=$((red+1)); done
 [ $rc = 0 ] && [ $red = 0 ] && [ "$(git -C "$LAB/r" rev-parse "$T^2")" = "$(git -C "$LAB/r.s1" rev-parse HEAD)" ] && grep -q "^$t0 $(git -C "$LAB/r" rev-parse "$T")\$" "$LAB/r/.git/wt-merge.moves" &&
   ok "R20 a red commit inside a branch: under a merge commit, every first-parent commit green, the move recorded" || bad "R20 red first-parent commits: $red, merge.sh exit $rc ($(tail -1 "$LAB/r20.log"))"
+# R23: ship.sh's gate is the pre-merge hook, run before the queue; under the lock wt merge would run it again on the
+# same commit (an adopter, 2026-12-04: a 2 min 39 s gate twice per ship, the second time under the repository lock).
+# merge.sh skips it only when MERGE_TESTED names HEAD and the target and the target is in the branch.
+gated() { # a repo whose pre-merge hook counts its runs, and a branch $1 with one commit
+  repo; rm -f "$LAB/r23"; mkdir -p "$LAB/r/.config"; printf '[pre-merge]\ncount = "echo run >> %s/r23"\n' "$LAB" > "$LAB/r/.config/wt.toml"
+  git -C "$LAB/r" add .config; git -C "$LAB/r" commit -qm "a hook that counts its runs"; (cd "$LAB/r" && wt config approvals add --yes >/dev/null 2>&1)
+  branch "$1"; echo "$1" > "$LAB/r.$1/g.txt"; git -C "$LAB/r.$1" add g.txt; git -C "$LAB/r.$1" commit -qm "$1: new file"
+}
+runs() { cat "$LAB/r23" 2>/dev/null | wc -l | tr -d ' '; }
+gated s1; h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T")
+rc=0; (cd "$LAB/r.s1" && MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ "$(runs)" = 0 ] && [ "$(git -C "$LAB/r" rev-parse "$T^2")" = "$h" ] && grep -q "^$t0 $(git -C "$LAB/r" rev-parse "$T")\$" "$LAB/r/.git/wt-merge.moves" &&
+  ok "R23 the commit and the target the gate passed: the hook skipped, landed, the move recorded" || bad "R23 merge.sh exit $rc, hook runs $(runs) (want 0) ($(tail -1 "$LAB/r23.log"))"
+gated s1; h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T")
+echo more > "$LAB/r.s1/g2.txt"; git -C "$LAB/r.s1" add g2.txt; git -C "$LAB/r.s1" commit -qm "s1: after the gate"
+rc=0; (cd "$LAB/r.s1" && MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23b.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ "$(runs)" = 1 ] && ok "R23b a commit made after the gate: the hook ran under the lock" || bad "R23b merge.sh exit $rc, hook runs $(runs) (want 1)"
+gated s1; echo t > "$LAB/r/t.txt"; git -C "$LAB/r" add t.txt; git -C "$LAB/r" commit -qm "target: moved before the gate read it"
+h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T")
+rc=0; (cd "$LAB/r.s1" && MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23c.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ "$(runs)" = 1 ] && git -C "$LAB/r" cat-file -e "$T:g.txt" && ok "R23c the target named is not in the branch: rebased, the hook ran under the lock" || bad "R23c merge.sh exit $rc, hook runs $(runs) (want 1)"
+# R23d: another machine pushes between this merge and its push (a pre-push hook here stands for it): the push is
+# rejected, the merge is done again on top of the remote's target, and that new tree is tested
+gated s1; origin; h=$(git -C "$LAB/r.s1" rev-parse HEAD); t0=$(git -C "$LAB/r" rev-parse "$T")
+printf '#!/bin/sh\n[ -f %s/raced ] && exit 0; touch %s/raced; unset $(git rev-parse --local-env-vars)\ncd %s && echo y > y.txt && git add y.txt && git commit -qm "other machine: y" && git push -q origin %s\n' "$LAB" "$LAB" "$LAB/other" "$T" > "$LAB/r/.git/hooks/pre-push"
+chmod +x "$LAB/r/.git/hooks/pre-push"
+rc=0; (cd "$LAB/r.s1" && MERGE_PUSH=origin MERGE_TESTED="$h $t0" "$BIN/merge.sh" > "$LAB/r23d.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ -f "$LAB/raced" ] && [ "$(runs)" = 1 ] && on_origin g.txt && on_origin y.txt && in_step &&
+  ok "R23d a rejected push: merged again on top, and the hook ran on that tree" || bad "R23d merge.sh exit $rc, raced? $([ -f "$LAB/raced" ] && echo yes || echo no), hook runs $(runs) (want 1) ($(tail -1 "$LAB/r23d.log"))"
+rm -f "$LAB/raced" "$LAB/r/.git/hooks/pre-push"
 # R21: a SIGKILL inside ship.sh's rebase before the tests (lab/kill-stress.sh, about 3 in 550 reps) can leave git state
 # that every later round trips on, though the branch never moved and the tree is clean: CHERRY_PICK_HEAD (and its .lock)
 # with no rebase open ("a git operation is already in progress"), or a rebase-merge/ cut short, without head-name

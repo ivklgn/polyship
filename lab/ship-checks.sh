@@ -14,6 +14,12 @@
 #   S9  SHIP_AGENT=codex: codex is called with the review prompt
 #   S10 every run leaves ship-result ("<exit code> <time> <branch>") and ship.log in the worktree's git dir, also when
 #       the caller pipes the output into tail and loses the exit code
+#   S11 the default gate, the target unmoved: the pre-merge hook runs once, with the target as {{ target }}; the
+#       merge commit's tree is the tested commit's
+#   S12 the hook runs under the lock when the commit there is not the one the gate passed: SHIP_TEST set, the target
+#       moved while the gate ran, the rebase before the tests conflicted
+#   S13 the post-merge hook runs once, in the target's checkout, when the pre-merge hook is skipped
+#   S14 every run says where its time went, and merge.sh how long it waited for the lock
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
@@ -193,5 +199,48 @@ r1=$(cut -d' ' -f1,3 "$gd/ship-result" 2>/dev/null)
 r0=$(cut -d' ' -f1 "$gd/ship-result" 2>/dev/null)
 [ "$r0" = 0 ] && landed s1.txt && grep -q "ship: s1 is on main" "$gd/ship.log" &&
   ok "S10 a run piped into tail: ship-result 0 and ship.log still tell it landed" || bad "S10 piped run: ship-result '$r0'"
+
+# --- S11-S13 -----------------------------------------------------------------------------------------
+hooks() { # the repo with a pre-merge hook that logs the target it was given and runs $LAB/bin/also, and a post-merge
+  repo; rm -f "$LAB/pre" "$LAB/post" "$LAB/moved"; mkdir -p "$LAB/r/.config"   # hook that logs where it ran
+  printf '#!/bin/sh\n' > "$LAB/bin/also"; chmod +x "$LAB/bin/also"
+  printf '[pre-merge]\ncount = "echo {{ target }} >> %s/pre; %s/bin/also"\n[post-merge]\nmark = "pwd -P >> %s/post"\n' "$LAB" "$LAB" "$LAB" > "$LAB/r/.config/wt.toml"
+  git -C "$LAB/r" add .config; git -C "$LAB/r" commit -qm "hooks"; git -C "$LAB/r.s1" rebase -q main; main0=$(git -C "$LAB/r" rev-parse main)
+}
+gate() { # <dir> [env…]: ship.sh there with the default gate, no review
+  local d=$1; shift
+  rc=0; (cd "$d" && env SHIP_REVIEW=0 "$@" "$BIN/ship.sh" > "$LAB/out" 2>&1) || rc=$?
+}
+pre() { tr '\n' ' ' < "$LAB/pre" 2>/dev/null; }
+post() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$LAB/post" ] && break; sleep 0.25; done; sleep 0.5; tr '\n' ' ' < "$LAB/post" 2>/dev/null; } # a background hook
+hooks; tip=$(git -C "$LAB/r.s1" rev-parse HEAD)
+gate "$LAB/r.s1"
+[ $rc = 0 ] && [ "$(pre)" = "main " ] && [ "$(git -C "$LAB/r" rev-parse main^2)" = "$tip" ] && [ "$(git -C "$LAB/r" rev-parse main^{tree})" = "$(git -C "$LAB/r" rev-parse "$tip^{tree}")" ] &&
+  ok "S11 the gate ran once, for the target; the merge commit holds the tested tree" || bad "S11 exit $rc, hook runs '$(pre)' (want 'main ')"
+[ "$(post)" = "$(cd "$LAB/r" && pwd -P) " ] && ok "S13 the post-merge hook ran once, in the target's checkout" || bad "S13 post-merge runs: '$(post)'"
+hooks
+gate "$LAB/r.s1" SHIP_TEST=true
+[ $rc = 0 ] && [ "$(pre)" = "main " ] && landed s1.txt && ok "S12 SHIP_TEST set: the hook ran under the lock" || bad "S12 SHIP_TEST set: exit $rc, hook runs '$(pre)'"
+hooks # the hook's first run lands another session's commit on the target
+printf '#!/bin/sh\n[ -f %s/moved ] && exit 0; touch %s/moved; cd %s/r && echo m > m.txt && git add m.txt && git commit -qm "main: m"\n' "$LAB" "$LAB" "$LAB" > "$LAB/bin/also"
+gate "$LAB/r.s1"
+[ $rc = 0 ] && [ "$(pre)" = "main main " ] && landed s1.txt && landed m.txt && ok "S12 the target moved while the gate ran: the hook ran again under the lock" || bad "S12 target moved: exit $rc, hook runs '$(pre)' (want 'main main ')"
+hooks
+sed -i.bak 's/^b$/b s1/' "$LAB/r.s1/f.txt"; rm "$LAB/r.s1/f.txt.bak"; git -C "$LAB/r.s1" commit -qam "s1: edit b"
+sed -i.bak 's/^b$/b main/' "$LAB/r/f.txt"; rm "$LAB/r/f.txt.bak"; git -C "$LAB/r" commit -qam "main: edit b"
+gate "$LAB/r.s1"
+[ $rc = 0 ] && [ "$(pre)" = "main " ] && git -C "$LAB/r" show main:f.txt | grep -q "b s1" && ok "S12 a conflict before the tests: the hook ran under the lock on the resolved branch" || bad "S12 conflict: exit $rc, hook runs '$(pre)' ($(tail -1 "$LAB/out"))"
+
+# --- S14 ---------------------------------------------------------------------------------------------
+repo
+ship "$LAB/r.s1"
+[ $rc = 0 ] && grep -Eqx 'ship: time: review [0-9]+ s, tests [0-9]+ s, merge [0-9]+ s' "$LAB/out" && ok "S14 a landed run names the time of its review, tests and merge" || bad "S14 time line: $(grep 'ship: time' "$LAB/out")"
+repo
+ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='sleep 1; exit 3'
+[ $rc = 1 ] && grep -Eqx 'ship: time: tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
+repo # another merge holds the lock for 2 s
+perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); print "ready\n"; close(STDOUT); sleep 2' "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock" | head -1 >/dev/null
+ship "$LAB/r.s1" SHIP_REVIEW=0
+[ $rc = 0 ] && grep -Eq '^merge: got the merge lock after [1-9][0-9]* s' "$LAB/out" && ok "S14 merge.sh says how long it waited for the lock" || bad "S14 lock wait: exit $rc ($(grep 'merge lock' "$LAB/out"))"
 
 exit $status
