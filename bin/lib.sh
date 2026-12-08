@@ -7,6 +7,9 @@
 target=${MERGE_TARGET:-$(wt config state default-branch 2>/dev/null || true)}
 [ -n "$target" ] || { echo "no target branch: set MERGE_TARGET or 'wt config state default-branch set <branch>'" >&2; exit 2; }
 
+# The checkout that has the target checked out, if any: wt merge writes it, and its post-merge hook runs there.
+target_checkout() { git worktree list --porcelain | awk -v b="branch refs/heads/$target" '/^worktree /{w=substr($0,10)} $0==b{print w; exit}'; }
+
 ev() { [ -z "${MERGE_EVENTS:-}" ] || printf '{"t":%s,"pid":%s,"wt":"%s","ev":"%s"%s}\n' \
   "$(perl -MTime::HiRes=time -e 'printf "%.3f", time')" $$ "${PWD##*/}" "$1" "${2:+,$2}" >> "$MERGE_EVENTS"; }
 

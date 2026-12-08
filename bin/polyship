@@ -61,6 +61,7 @@ while read -r key var kind; do
   val=${!var:-}; [ "$kind" != 'on|off' ] || case $val in 1) val=on ;; 0) val=off ;; esac
   [ "$cmd" != config ] || printf 'CONFIG\t%s\t%s\t%s\n' "$key" "$val" "$src"
 done <<< "$settings"
+unset MERGE_TESTED   # ship.sh's own word to merge.sh, not a setting: never from the caller's shell
 
 case $cmd in
   config) ;;

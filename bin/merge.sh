@@ -14,6 +14,8 @@
 #                                     merge, for worktrees that skipped the wt post-start hook (Codex, `git worktree add`)
 #   MERGE_PUSH=origin                 publish the target on this remote: take its target first, push each merge,
 #                                     land only what it took (default: local only, nothing fetched or pushed)
+#   MERGE_TESTED=<commit>             set by ship.sh only: the commit its gate, the pre-merge hook, passed. While HEAD
+#                                     is that commit, the target is in it and the tree is clean, the hook is not run again.
 #   MERGE_TARGET, MERGE_EVENTS        see lib.sh
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
@@ -28,7 +30,9 @@ exec 9>>"$lock"
 ev lock-wait
 if ! perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)'; then
   echo "merge: waiting for the merge lock, held by: $(cat "$lock" 2>/dev/null)" >&2
+  w=$SECONDS
   perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; flock($f, LOCK_EX) or die "flock: $!"'
+  echo "merge: got the merge lock after $((SECONDS - w)) s" >&2   # the queue's share of a slow ship, in the log
 fi
 printf 'pid %s, worktree %s, since %s\n' $$ "$PWD" "$(date '+%F %T')" > "$lock"
 ev lock-taken
@@ -38,7 +42,7 @@ ev lock-taken
 # and a commit made there would revert the merged work (lab/recover.sh R2). Under the lock
 # nobody else is syncing it, so finish that sync: only when the index is exactly a recent target, which
 # no human edit produces; real uncommitted work is left alone.
-tw=$(git worktree list --porcelain | awk -v b="branch refs/heads/$target" '/^worktree /{w=substr($0,10)} $0==b{print w; exit}')
+tw=$(target_checkout)
 # A git command killed while it held an index.lock leaves the file behind, and every later git command in that
 # checkout fails "index.lock: File exists" (lab/recover.sh R5; lab/race.sh N=10 ship seed 3017: a session stuck for
 # 12 tries). Here: this worktree and the target's checkout, which wt merge writes. Older than MERGE_STALE_INDEX_LOCK
@@ -125,7 +129,23 @@ for try in 1 2 3 4 5; do
   # under a merge commit whose tree the pre-merge hook tested, so every first-parent commit of the target is green; a
   # red commit inside the branch, fixed by a later one, stays on the second parent (seen with real agents: lab/swarm.sh).
   t0=$(git rev-parse "$target"); echo "$t0 $(git symbolic-ref -q --short HEAD)" > "$pending"
-  rc=0; wt merge --yes --no-remove --no-squash --no-ff "$target" "$@" 9>&- || rc=$?
+  # ship.sh's gate is the pre-merge hook, run before the queue. When HEAD is still the commit it passed, the hook
+  # under the lock would test the same tree again (an adopter, 2026-12-04: a 2 min 39 s gate twice per ship). For
+  # that commit wt merge runs without hooks and may only land HEAD as it is: --no-rebase refuses a target that is not
+  # in HEAD, also one that moves after this line (R23c, R23e), --no-commit refuses an uncommitted change (R23f). So
+  # the merge commit's tree is the tested commit's tree, or nothing lands and the ordinary merge below rebases,
+  # commits and tests as before.
+  rc=1; skipped=
+  if [ -n "${MERGE_TESTED:-}" ] && [ "$MERGE_TESTED" = "$(git rev-parse HEAD)" ]; then
+    rc=0; wt merge --yes --no-remove --no-squash --no-ff --no-hooks --no-commit --no-rebase "$target" "$@" 9>&- || rc=$?
+    if [ $rc = 0 ]; then skipped=1; echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped
+    else echo "merge: not the tree the gate passed any more (the target moved, or the worktree has changes); merging with the hook" >&2; fi
+  fi
+  [ -n "$skipped" ] || { rc=0; wt merge --yes --no-remove --no-squash --no-ff "$target" "$@" 9>&- || rc=$?; }
+  # --no-hooks drops the adopter's post-merge hook with the pre-merge one: run it as wt merge does, in the target's
+  # checkout and in the background. shortcut: {{ branch }}, {{ commit }} and {{ worktree_path }} name the target there,
+  # not the merged branch (wt hook takes no override for them); upgrade when wt can skip one hook type.
+  [ -z "$skipped" ] || wt ${tw:+-C "$tw"} hook post-merge --yes "--target=$target" 9>&- >&2 || echo "merge: the post-merge hook did not start (the merge is done)" >&2
   [ $rc != 5 ] || rc=1
   if [ $rc = 0 ]; then landed || rc=$?; fi
   # Every move of the target made here, under the lock, as "<from> <to>": ship.sh lets a move through its fence only

@@ -67,8 +67,8 @@ inst v0.3.0
 out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 "$P" ship -o push=origin -o review_how='with /x y' -o rounds=4 2>&1)
 printf '%s\n' "$out" | grep -qx MERGE_PUSH=origin && printf '%s\n' "$out" | grep -qx 'SHIP_REVIEW_HOW=with /x y' && printf '%s\n' "$out" | grep -qx SHIP_ROUNDS=4 &&
   ok "P5 -o push, review_how, rounds reach ship.sh" || bad "P5 flags: $out"
-out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other SHIP_MODEL=ambient MERGE_PREPARE='touch x' "$P" ship 2>&1)
-! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^SHIP_AGENT=\|^SHIP_MODEL=\|^MERGE_PREPARE=' && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
+out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other SHIP_MODEL=ambient MERGE_PREPARE='touch x' MERGE_TESTED=abc "$P" ship 2>&1; MERGE_TESTED=abc "$P" merge -C "$A" 2>&1)
+! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^SHIP_AGENT=\|^SHIP_MODEL=\|^MERGE_PREPARE=\|^MERGE_TESTED=' && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
 out=$(cd "$A" && "$P" ship -o review=off 2>&1); printf '%s\n' "$out" | grep -qx SHIP_REVIEW=0 && ok "P5 review=off: SHIP_REVIEW=0" || bad "P5 review: $out"
 
 # --- P6 ----------------------------------------------------------------------------------------------
