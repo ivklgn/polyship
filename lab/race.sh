@@ -54,6 +54,7 @@ P_DEP=${P_DEP:-0}       # % of sessions that need another session's change
 P_DUP=${P_DUP:-0}       # % of sessions that duplicate an earlier session's edits
 DEP_POLICY=${DEP_POLICY:-rebase}; DEP_WAIT=${DEP_WAIT:-60}
 DEADLINE=${DEADLINE:-300}
+export RACE_TOP=$$
 GATE=${GATE:-}          # hook: ship.sh's default gate; unset: SHIP_TEST, as every seed before 2026-12-08 ran
 OUT=${OUT:-/tmp/race.$MODE.jsonl}
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
@@ -75,8 +76,8 @@ setup() {
 #!/usr/bin/env bash
 b=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 # GATE=hook: one hook command serves the run before the queue and the one under the lock; the latter has merge.sh above it
-if [ "$1" = hook ]; then k=pre; p=$$
-  while [ "${p:-1}" -gt 1 ]; do case "$(ps -o command= -p "$p" 2>/dev/null)" in *merge.sh*) k=merge; break ;; esac; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done
+if [ "$1" = hook ]; then k=pre; p=$$   # up to the stand itself: whoever started it may have merge.sh in its command line
+  while [ "${p:-1}" -gt 1 ] && [ "$p" != "$RACE_TOP" ]; do case "$(ps -o command= -p "$p" 2>/dev/null)" in *merge.sh*) k=merge; break ;; esac; p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); done
   set -- "$k"
 fi
 if [ "$1" = merge ]; then
