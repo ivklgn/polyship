@@ -514,3 +514,27 @@ Both modes ran with ten worktrees per seed. The harness checked the merged files
 |---|---:|---:|---|---:|
 | `lock` | 100 | 1,000 | 40 gave-up, 960 landed | 0 |
 | `ship` | 100 | 1,000 | 44 gave-up, 956 landed | 0 |
+
+## 2026-12-08: the gate runs once, and ship prints its stage times
+
+ship.sh hands merge.sh the commit its pre-merge hook passed (`MERGE_TESTED`); merge.sh lands that commit without
+the hook when `wt merge --no-hooks --no-commit --no-rebase` accepts it, and merges the ordinary way when it refuses.
+[Raw events and commands](2026-12-08/README.md).
+
+| check | result |
+|---|---|
+| lab/recover.sh (macOS) | 216 PASS, 0 FAIL; R23e and R23f fail on the first version of the change |
+| lab/lock.sh REPS=5 | pass |
+| lab/ship-checks.sh | 44 PASS, 0 FAIL (S11-S14 new) |
+| lab/polyship-checks.sh | 16 PASS, 0 FAIL |
+| lab/race.sh RUNS=100 N=10 MODE=lock SEED=500 | 0 violations; landed 959, gave-up 41; p50 11.4 s, p95 27.9 s; suite runs per landed 1.53 |
+| lab/race.sh RUNS=100 N=10 MODE=ship SEED=500 | 0 violations; landed 960, gave-up 40; p50 8.8 s, p95 17.1 s; 2.59 |
+| the same with GATE=hook, bin/ before | 0 violations; landed 958, gave-up 42; p50 9.1 s, p95 16.8 s; 2.66 |
+| the same with GATE=hook, this bin/ | 0 violations; landed 956, gave-up 44; p50 10.8 s, p95 32.3 s; 2.49 |
+| RUNS=40 SEED=900 GATE=hook, quiet machine, bin/ before | 0 violations; landed 387, gave-up 13; p50 8.5 s, p95 16.1 s; 2.52 |
+| RUNS=40 SEED=900 GATE=hook, quiet machine, this bin/ | 0 violations; landed 386, gave-up 14; p50 8.9 s, p95 16.3 s; 2.34 |
+
+The two 100-run GATE=hook runs shared the machine with different other races, so their times are not a pair; the
+quiet pair shows no slowdown. Ten sessions move the target all the time, so the hook is skipped for few merges here
+(suite runs per landed 2.52 to 2.34); a lone ship whose target stands still runs it once instead of twice (S11).
+24 single-defect probes of the new lines in `bin/` were each caught by a check, five of them after a check was added.
