@@ -235,8 +235,9 @@ deps = "make deps"
 test = "make check"
 ```
 
-Keep the gate fast and stable. Merges go one at a time, so a suite of `T` seconds lands at most `3600 / T`
-branches per hour. A test that fails under load (a timing bound, a shared port) stops real work: make it
+Keep the gate fast and stable. Merges go one at a time, so of the branches that are rebased under the lock a
+suite of `T` seconds lands at most `3600 / T` per hour; a branch whose gate passed on an unmoved target holds the
+lock for the merge alone. A test that fails under load (a timing bound, a shared port) stops real work: make it
 deterministic before it enters the gate.
 
 ## Tell your agents
@@ -275,9 +276,9 @@ commits, not your chat.
 | 5 | The branch is on the target, but its commits are not. Run the `git reset --hard <tip>` from the message (`git stash -u` first if the tree has changes). | Same. |
 | other | | The code from `wt merge`. |
 
-Every `polyship ship` run ends with one line that says where its time went, for example
-`ship: time: review 29 s, tests 5 s, merge 16 s`; `merge` includes the wait for the lock, which `merge.sh` prints
-by itself. Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output)
+A `polyship ship` run that got as far as its review, rebase, tests or merge ends with one line that says where its
+time went, for example `ship: time: review 29 s, rebase 0 s, tests 5 s, merge 16 s`; `merge` includes the wait for
+the lock, which `merge.sh` prints by itself. Every `polyship ship` run leaves `ship-result` (`<exit code> <time> <branch>`) and `ship.log` (its whole output)
 in the worktree's git dir, next to `ship-review.log`, `ship-test.log` and `ship-conflict.log`.
 
 ## How many agents, and how safe

@@ -33,7 +33,6 @@ gd=$(git rev-parse --absolute-git-dir)
 times=; st=; s0=0
 stage() { [ -z "$st" ] || times="$times${times:+, }$st $((SECONDS - s0)) s"; st=${1:-}; s0=$SECONDS; }
 trap 'rc=$?; stage; [ -z "$times" ] || echo "ship: time: $times"; ev ship-exit "\"rc\":$rc"; printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"' EXIT
-unset MERGE_TESTED   # only the gate below names a tested commit, never the caller's shell
 # A session killed inside a rebase leaves it open, often with a lock of its own (refs/heads/<branch>.lock, index.lock,
 # rebase-merge/git-rebase-todo.lock, R10b):
 # then --continue fails until someone removes the file (R10). Remove the old ones, as merge.sh does (R5, R7), and say what
@@ -80,7 +79,7 @@ fi
 # with MERGE_PUSH the local target is not the whole answer: a merge whose push a kill or the network cut off is local
 # only, and merge.sh is what pushes it (R19j)
 if [ $l = 0 ]; then
-  m=0; [ -z "${MERGE_PUSH:-}" ] || "$here/merge.sh" || m=$?
+  m=0; [ -z "${MERGE_PUSH:-}" ] || { stage merge; MERGE_TESTED= "$here/merge.sh" || m=$?; }
   [ $m = 0 ] || exit $m
   echo "ship: $branch is already on $target"; exit 0
 fi
@@ -142,7 +141,7 @@ fi
 # Test what will merge: the branch on the current target, not on its old base, where a branch that needs another
 # session's landed change stays red forever (R9). When that rebase conflicts, the old base is no answer either: skip
 # the tests here; the merge rounds resolve the conflict and the pre-merge hook tests the result under the lock (R9b).
-stage
+stage rebase
 refuse_edited_merges
 pre=1; tested=
 if ! git merge-base --is-ancestor "$target" HEAD; then
@@ -153,10 +152,10 @@ fi
 if [ $pre = 1 ]; then
   echo "ship: tests before the queue"; stage tests
   # The default gate is the adopter's pre-merge hook with the target wt merge gives it ({{ target }}; alone, wt hook
-  # names the branch itself there). The commit and the target are read before it runs: when both are still the ones
-  # under the lock, merge.sh does not run the hook again (MERGE_TESTED). Another SHIP_TEST is another command than the
-  # hook, so the hook still runs there.
-  [ -n "${SHIP_TEST:-}" ] || tested="$(git rev-parse HEAD) $(git rev-parse "$target")"
+  # names the branch itself there). The commit is read before it runs: while it is still HEAD under the lock, merge.sh
+  # does not run the hook again (MERGE_TESTED). Another SHIP_TEST is another command than the hook, so the hook still
+  # runs there.
+  [ -n "${SHIP_TEST:-}" ] || tested=$(git rev-parse HEAD)
   if [ -n "${SHIP_TEST:-}" ]; then sh -c "$SHIP_TEST"; else wt hook pre-merge --yes "--target=$target"; fi >"$logs/ship-test.log" 2>&1 || { tail -40 "$logs/ship-test.log" >&2; echo "ship: tests are red on $branch (full log: $logs/ship-test.log); fix the branch, then run ship.sh again" >&2; exit 1; }
 fi
 

@@ -234,10 +234,10 @@ gate "$LAB/r.s1"
 # --- S14 ---------------------------------------------------------------------------------------------
 repo
 ship "$LAB/r.s1"
-[ $rc = 0 ] && grep -Eqx 'ship: time: review [0-9]+ s, tests [0-9]+ s, merge [0-9]+ s' "$LAB/out" && ok "S14 a landed run names the time of its review, tests and merge" || bad "S14 time line: $(grep 'ship: time' "$LAB/out")"
+[ $rc = 0 ] && grep -Eqx 'ship: time: review [0-9]+ s, rebase [0-9]+ s, tests [0-9]+ s, merge [0-9]+ s' "$LAB/out" && ok "S14 a landed run names the time of its review, rebase, tests and merge" || bad "S14 time line: $(grep 'ship: time' "$LAB/out")"
 repo
 ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='sleep 1; exit 3'
-[ $rc = 1 ] && grep -Eqx 'ship: time: tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
+[ $rc = 1 ] && grep -Eqx 'ship: time: rebase 0 s, tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
 repo # another merge holds the lock for 2 s
 perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); open(my $r, ">", shift); close $r; sleep 2' "$(git -C "$LAB/r" rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock" "$LAB/held" &
 until [ -f "$LAB/held" ]; do sleep 0.1; done

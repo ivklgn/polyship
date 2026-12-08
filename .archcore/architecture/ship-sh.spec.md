@@ -14,7 +14,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_MODEL`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
 - Files: reads merge.sh's moves log `<git-common-dir>/wt-merge.moves`; the conflict prompt tells the agent to append a skipped duplicate to `<git-dir>/merge-dropped`.
 - Agent subprocess: @bin/agents.sh resolves a built-in, an executable `polyship-agent-NAME` on PATH, or an explicitly named absolute executable. The adapter runs in the current worktree with one prompt on stdin, the optional `SHIP_MODEL`, and `SHIP_AGENT_RUN`. External adapters receive no arguments. The adapter forwards the environment to its agent tools, returns the final answer on stdout, writes diagnostics on stderr and waits for completion.
-- Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`; `ship.log`, the whole output of the last run; `ship-result`, one line `<exit code> <time> <branch>` of the last run. The output ends with `ship: time: <stage> <N> s, …`, the stages being `review`, `tests`, `merge` and `conflict`.
+- Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`; `ship.log`, the whole output of the last run; `ship-result`, one line `<exit code> <time> <branch>` of the last run. The output ends with `ship: time: <stage> <N> s, …`, the stages being `review`, `rebase`, `tests`, `merge` and `conflict`.
 - Verdict lines the agent ends with: `REVIEW OK`, `REVIEW BLOCKED: <reason>`, `OWNER DECISION NEEDED: <A> vs <B>`.
 - Exit codes: 0, 1, 2, 3, 4, 5. Events: `ship-round`, `ship-conflict`, `ship-fence-pass`, `ship-exit`.
 
@@ -46,10 +46,9 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 25. WHEN ship.sh exits by any means but a kill, ship.sh MUST write its exit code to `ship-result` (S10).
 26. WHILE ship.sh runs, ship.sh MUST copy its whole output to `ship.log` (S10).
 27. WHEN `SHIP_TEST` is unset or empty, ship.sh MUST run `wt hook pre-merge --yes --target=<target>` as the tests (S11).
-28. WHEN that default gate passes, ship.sh MUST give merge.sh the commit and the target it read before the gate as `MERGE_TESTED` (S11).
+28. WHEN that default gate passes, ship.sh MUST give merge.sh the commit it read before the gate as `MERGE_TESTED` (S11).
 29. WHEN `SHIP_TEST` is set or the tests were skipped, ship.sh MUST give merge.sh an empty `MERGE_TESTED` (S12).
 30. WHEN ship.sh exits after a stage started, ship.sh MUST print `ship: time:` with the seconds of each stage (S14).
-31. WHEN ship.sh starts, ship.sh MUST drop a `MERGE_TESTED` inherited from the caller.
 
 ## Constraints & Invariants
 - Invariant: ship.sh never merges, moves the target, or resolves a conflict itself; git writes happen in merge.sh and in the agent.
@@ -79,7 +78,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 13. IF an agent run ends with the remotes or the hooks changed, THEN ship.sh MUST exit 4.
 
 ## Conformance
-An implementation is conformant when it satisfies behaviors 1–31, holds the invariants, and follows failure rules 1–13. `@lab/ship-checks.sh` S1–S14 checks its own decisions with a stub agent. `@lab/race.sh` `MODE=ship` with a stub agent (0 violations at N = 10, 20 and 30 with dependent and duplicate work, `@measurements/REPORT.md` 2026-10-22 and 23), `@lab/recover.sh` R1, R1b–R1e, R5b, R8, R8b, R8c, R9, R10, R10b, R10c, R19g, R19j, R21–R21c, R22, `@lab/swarm.sh` (real agents, N = 10 and 20) and `@lab/replay.sh` (a real agent, 10 of 10 cases landed) exercise it.
+An implementation is conformant when it satisfies behaviors 1–30, holds the invariants, and follows failure rules 1–13. `@lab/ship-checks.sh` S1–S14 checks its own decisions with a stub agent. `@lab/race.sh` `MODE=ship` with a stub agent (0 violations at N = 10, 20 and 30 with dependent and duplicate work, `@measurements/REPORT.md` 2026-10-22 and 23), `@lab/recover.sh` R1, R1b–R1e, R5b, R8, R8b, R8c, R9, R10, R10b, R10c, R19g, R19j, R21–R21c, R22, `@lab/swarm.sh` (real agents, N = 10 and 20) and `@lab/replay.sh` (a real agent, 10 of 10 cases landed) exercise it.
 
 Given a branch with committed work and a clean tree,
 When the rebase stops on a conflict between two incompatible product behaviors,

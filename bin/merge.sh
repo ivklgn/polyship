@@ -14,8 +14,8 @@
 #                                     merge, for worktrees that skipped the wt post-start hook (Codex, `git worktree add`)
 #   MERGE_PUSH=origin                 publish the target on this remote: take its target first, push each merge,
 #                                     land only what it took (default: local only, nothing fetched or pushed)
-#   MERGE_TESTED="<commit> <target>"  set by ship.sh only: the commit its gate, the pre-merge hook, passed, and the
-#                                     target that was in it. For exactly that pair the hook is not run again here.
+#   MERGE_TESTED=<commit>             set by ship.sh only: the commit its gate, the pre-merge hook, passed. While HEAD
+#                                     is that commit, the target is in it and the tree is clean, the hook is not run again.
 #   MERGE_TARGET, MERGE_EVENTS        see lib.sh
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
@@ -129,18 +129,23 @@ for try in 1 2 3 4 5; do
   # under a merge commit whose tree the pre-merge hook tested, so every first-parent commit of the target is green; a
   # red commit inside the branch, fixed by a later one, stays on the second parent (seen with real agents: lab/swarm.sh).
   t0=$(git rev-parse "$target"); echo "$t0 $(git symbolic-ref -q --short HEAD)" > "$pending"
-  # ship.sh's gate is the pre-merge hook, run before the queue. When HEAD is the commit it passed and the target is the
-  # one that was in it, wt merge has nothing to rebase and its hook would test the same tree again, under the lock
-  # (an adopter, 2026-12-04: a 2 min 39 s gate twice per ship). Skipped for exactly that pair; anything else (a
-  # commit added since, a target that moved, a push rejected and merged again on top) is another tree and is tested.
-  # The target must be in HEAD too: ship.sh reads it after its rebase, and it can move in between (R23c).
-  nh=; [ "${MERGE_TESTED:-}" != "$(git rev-parse HEAD) $t0" ] || ! git merge-base --is-ancestor "$t0" HEAD || nh=--no-hooks
-  [ -z "$nh" ] || { echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped; }
-  rc=0; wt merge --yes --no-remove --no-squash --no-ff $nh "$target" "$@" 9>&- || rc=$?
+  # ship.sh's gate is the pre-merge hook, run before the queue. When HEAD is still the commit it passed, the hook
+  # under the lock would test the same tree again (an adopter, 2026-12-04: a 2 min 39 s gate twice per ship). For
+  # that commit wt merge runs without hooks and may only land HEAD as it is: --no-rebase refuses a target that is not
+  # in HEAD, also one that moves after this line (R23c, R23e), --no-commit refuses an uncommitted change (R23f). So
+  # the merge commit's tree is the tested commit's tree, or nothing lands and the ordinary merge below rebases,
+  # commits and tests as before.
+  rc=1; skipped=
+  if [ -n "${MERGE_TESTED:-}" ] && [ "$MERGE_TESTED" = "$(git rev-parse HEAD)" ]; then
+    rc=0; wt merge --yes --no-remove --no-squash --no-ff --no-hooks --no-commit --no-rebase "$target" "$@" 9>&- || rc=$?
+    if [ $rc = 0 ]; then skipped=1; echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped
+    else echo "merge: not the tree the gate passed any more (the target moved, or the worktree has changes); merging with the hook" >&2; fi
+  fi
+  [ -n "$skipped" ] || { rc=0; wt merge --yes --no-remove --no-squash --no-ff "$target" "$@" 9>&- || rc=$?; }
   # --no-hooks drops the adopter's post-merge hook with the pre-merge one: run it as wt merge does, in the target's
   # checkout and in the background. shortcut: {{ branch }}, {{ commit }} and {{ worktree_path }} name the target there,
   # not the merged branch (wt hook takes no override for them); upgrade when wt can skip one hook type.
-  [ -z "$nh" ] || [ $rc != 0 ] || wt ${tw:+-C "$tw"} hook post-merge --yes "--target=$target" 9>&- >&2 || echo "merge: the post-merge hook did not start (the merge is done)" >&2
+  [ -z "$skipped" ] || wt ${tw:+-C "$tw"} hook post-merge --yes "--target=$target" 9>&- >&2 || echo "merge: the post-merge hook did not start (the merge is done)" >&2
   [ $rc != 5 ] || rc=1
   if [ $rc = 0 ]; then landed || rc=$?; fi
   # Every move of the target made here, under the lock, as "<from> <to>": ship.sh lets a move through its fence only

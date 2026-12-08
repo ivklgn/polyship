@@ -14,7 +14,7 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 - MERGE_PREPARE — `sh -c` command run under the lock before the merge, for worktrees that skipped `post-start`
 - MERGE_STALE_INDEX_LOCK — seconds after which an `index.lock`, the target's ref lock, `packed-refs.lock` or an open rebase's branch ref lock counts as left by a killed git command (default 60, `@bin/merge.sh`, `@bin/ship.sh`)
 - MERGE_EVENTS — file that receives JSON lines of lab events; unset outside the lab
-- MERGE_TESTED — set by ship.sh for merge.sh: the commit its gate passed and the target that was in it; for that pair merge.sh skips the `pre-merge` hook. Not a setting: `@bin/polyship` and ship.sh drop a value from the caller's shell
+- MERGE_TESTED — set by ship.sh for merge.sh: the commit its gate passed; while HEAD is that commit, the target is in it and the tree is clean, merge.sh skips the `pre-merge` hook. Not a setting: `@bin/polyship` drops a value from the caller's shell
 
 ## Ship (bin/ship.sh)
 - SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes --target=<target>`. Set to another command, the hook also runs under the lock
@@ -36,7 +36,7 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 
 ## Worktrunk hooks (the adopter's `.config/wt.toml`)
 - `[post-start]` — commands that prepare a new worktree (dependency install)
-- `[pre-merge]` — the gate: run before the queue, and again under the lock only when the commit or the target there is not the one it passed
+- `[pre-merge]` — the gate: run before the queue, and again under the lock only when what lands there is not the commit it passed
 - `[post-merge]` — run after the merge in the target's checkout, by `wt merge` or, after a skipped gate, by merge.sh
 
 ## Lab inputs
