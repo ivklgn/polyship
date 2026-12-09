@@ -13,9 +13,9 @@
 #   SHIP_ROUNDS=10          merge rounds per run (each round: merge.sh, and the agent when the rebase stops)
 #   SHIP_REVIEW_HOW="…"     how the agent reviews (default: "for correctness, the task in the commit messages, tests";
 #                           e.g. "with /my-review-skill")
-#   SHIP_MODEL=sonnet       the model of every agent step (default: the agent CLI's own)
-#   SHIP_EFFORT=medium      the reasoning effort of every agent step (default: the agent CLI's own); claude --effort,
-#                           codex model_reasoning_effort, an external adapter reads SHIP_EFFORT
+#   SHIP_MODEL=opus         the model of every agent step (default: sonnet for claude, the CLI's own for the others)
+#   SHIP_EFFORT=high        the reasoning effort of every agent step (default: medium for claude and codex, the CLI's
+#                           own for the others); claude --effort, codex model_reasoning_effort, an adapter reads SHIP_EFFORT
 #
 # Commits are the session's job: the message must carry the intent, and only the
 # session knows it. A dirty tree stops here.
@@ -91,12 +91,20 @@ AGENT=${SHIP_AGENT:-$(command -v claude >/dev/null && echo claude || echo codex)
 adapter=$(resolve_agent "$AGENT") || { echo "ship: unknown SHIP_AGENT=$AGENT (install polyship-agent-NAME or give an absolute adapter path)" >&2; exit 2; }
 # The model and effort go to a built-in CLI as its own flags; an external adapter reads SHIP_MODEL and SHIP_EFFORT.
 # A built-in with no effort flag refuses here, before any agent ran, not after a review it could not shape.
+# Unset, claude and codex get a mid-priced default rather than the CLI's own: a CLI set up for interactive work can default
+# to its strongest model at its highest effort, and the review then runs that way on every ship (an adopter, 2026-12-09:
+# Opus at xhigh, 9-14 min a review). An explicit value always wins; an external adapter keeps its own defaults.
+model=${SHIP_MODEL:-}; effort=${SHIP_EFFORT:-}
+case "$adapter" in
+  ship_agent_claude) model=${model:-sonnet}; effort=${effort:-medium} ;;
+  ship_agent_codex) effort=${effort:-medium} ;;
+esac
 args=()
-case "$adapter" in ship_agent_*) [ -z "${SHIP_MODEL:-}" ] || args=(--model "$SHIP_MODEL") ;; esac
-if [ -n "${SHIP_EFFORT:-}" ]; then
+case "$adapter" in ship_agent_*) [ -z "$model" ] || args=(--model "$model") ;; esac
+if [ -n "$effort" ]; then
   case "$adapter" in
-    ship_agent_claude) args+=(--effort "$SHIP_EFFORT") ;;
-    ship_agent_codex) args+=(-c "model_reasoning_effort=\"$SHIP_EFFORT\"") ;;
+    ship_agent_claude) args+=(--effort "$effort") ;;
+    ship_agent_codex) args+=(-c "model_reasoning_effort=\"$effort\"") ;;
     ship_agent_*) echo "ship: SHIP_AGENT=$AGENT takes no effort setting; drop SHIP_EFFORT or wrap the CLI in a polyship-agent-NAME adapter" >&2; exit 2 ;;
   esac
 fi
@@ -138,7 +146,7 @@ guard() {
 verdict() { awk '{ sub(/\r$/, "") } /[^[:space:]]/ { last=$0 } END { print last }' "$logs/$1"; }
 
 if [ "${SHIP_REVIEW:-1}" != 0 ]; then
-  echo "ship: review by $AGENT"; stage review
+  echo "ship: review by $AGENT (model ${model:-CLI default}, effort ${effort:-CLI default})"; stage review
   how=${SHIP_REVIEW_HOW:-for correctness, the task in the commit messages, tests}
   agent "Review the changes of this branch against $target (git diff $target...HEAD) $how. Nobody can answer questions: do not ask any. Fix every blocker and major finding in place and commit the fixes with a message that names the finding. If a finding cannot be fixed here or needs the owner's product decision, do not fix it. Do not merge, do not touch $target, do not run ship.sh, do not add remotes or git hooks. Your last line is exactly REVIEW OK, or REVIEW BLOCKED: <reason> when a blocker or major finding is left." ship-review.log
   v=$(verdict ship-review.log)

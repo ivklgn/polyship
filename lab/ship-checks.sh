@@ -20,7 +20,7 @@
 #       moved while the gate ran, the rebase before the tests conflicted
 #   S13 the post-merge hook runs once, in the target's checkout, when the pre-merge hook is skipped
 #   S14 every run says where its time went, and merge.sh how long it waited for the lock
-#   S15 model and effort: claude gets --model --effort, codex -c model_reasoning_effort, an external adapter
+#   S15 model and effort: unset, claude gets sonnet at medium and codex effort medium; set, claude gets --model --effort, codex -c model_reasoning_effort, an external adapter
 #       SHIP_EFFORT; a built-in with no effort flag refuses with exit 2 before any agent runs
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
@@ -272,6 +272,19 @@ repo
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=codex -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
 [ $rc = 0 ] && grep -qx 'codex exec --dangerously-bypass-approvals-and-sandbox -c model_reasoning_effort="low" -' "$LAB/calls" &&
   ok "S15 codex: -c model_reasoning_effort=\"low\"" || bad "S15 codex: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+repo
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model sonnet --effort medium' "$LAB/calls" &&
+  grep -q '^ship: review by claude (model sonnet, effort medium)$' "$LAB/out" &&
+  ok "S15 claude with nothing set: sonnet at medium, named in the log" || bad "S15 claude default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+repo
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=codex -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'codex exec --dangerously-bypass-approvals-and-sandbox -c model_reasoning_effort="medium" -' "$LAB/calls" &&
+  ok "S15 codex with nothing set: effort medium, its own model" || bad "S15 codex default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+repo
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o model=opus -o effort=xhigh -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model opus --effort xhigh' "$LAB/calls" &&
+  ok "S15 an explicit model and effort win over the default" || bad "S15 explicit: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
 rm -f "$LAB/args"; rc=0; LAB="$LAB" "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=gemini -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
 [ $rc = 2 ] && unmoved && [ ! -f "$LAB/args" ] && grep -q 'takes no effort setting' "$LAB/out" &&

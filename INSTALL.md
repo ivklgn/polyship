@@ -97,6 +97,10 @@ table; with the defaults the command is plain `polyship ship`:
 - the project has its own review skill or checklist: `-o review_how='with /<skill>'` (or the checklist in plain
   words). Without it the agent reviews for correctness, the task in the commit messages and tests;
   `-o review=off` skips the review step.
+- the agent's cost: every ship runs one review by an agent, billed by the agent CLI. `claude` runs on `sonnet` at
+  `medium` effort and `codex` at `medium` effort unless the command says otherwise. Keep these defaults unless the
+  owner asks for a stronger review (`-o model=… -o effort=…`); for another built-in agent set `-o model=` to a
+  mid-priced model. Name the agent, model and effort in your report to the owner.
 - Codex sessions must be able to write the worktree's git directory to commit. Codex's `workspace-write` sandbox
   keeps it read-only, so run non-interactive Codex sessions with `--dangerously-bypass-approvals-and-sandbox` (or
   approve `git commit` by hand). The Codex agent that `polyship ship` starts already runs without the sandbox.

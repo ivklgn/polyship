@@ -19,8 +19,8 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 ## Ship (bin/ship.sh)
 - SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes --target=<target>`. Set to another command, the hook also runs under the lock
 - SHIP_AGENT — the built-in name, adapter name on PATH (`polyship-agent-NAME`), or absolute adapter path for review and conflicts.
-- SHIP_MODEL — optional model ID passed to that adapter.
-- SHIP_EFFORT — optional reasoning effort of every agent run: `claude --effort`, codex `model_reasoning_effort`, read by an external adapter; other built-ins refuse it
+- SHIP_MODEL — optional model ID passed to that adapter; unset, `claude` gets `sonnet`, the others their CLI's default
+- SHIP_EFFORT — optional reasoning effort of every agent run: `claude --effort`, codex `model_reasoning_effort`, read by an external adapter; other built-ins refuse it; unset, `claude` and `codex` get `medium`
 - SHIP_REVIEW — `0` skips the review step
 - SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; a review skill can be named here
 - SHIP_ROUNDS — merge rounds per ship.sh run; default 10
