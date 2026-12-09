@@ -21,6 +21,7 @@ prepare MERGE_PREPARE command
 test SHIP_TEST command
 agent SHIP_AGENT adapter
 model SHIP_MODEL text
+effort SHIP_EFFORT text
 review SHIP_REVIEW on|off
 review_how SHIP_REVIEW_HOW text
 rounds SHIP_ROUNDS number

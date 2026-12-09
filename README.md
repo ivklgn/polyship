@@ -85,6 +85,7 @@ and source; an unknown key or a bad value stops the command with exit 2.
 | `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
 | `agent` | `claude`, else `codex` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
 | `model` | CLI default | Model passed to the selected adapter. |
+| `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | A command run under the lock before the merge, for worktrees that skipped `post-start`. |
 | `rounds` | `10` | Merge rounds per run. |
@@ -112,6 +113,12 @@ The session already reviewed its work (for example, an orchestrator ran a review
 polyship ship -o review=off
 ```
 
+The review costs more than it should (it runs on every ship, on the CLI's default model and effort):
+
+```bash
+polyship ship -o model=sonnet -o effort=medium
+```
+
 ### Choose the agent
 
 The same agent reviews the branch and resolves rebase conflicts. Built-in names are
@@ -134,7 +141,7 @@ You can also pass an absolute executable path, including spaces.
 Built-in names take precedence. The adapter runs in the task worktree once per review
 or conflict. It reads the complete prompt on stdin, writes the assistant's answer
 to stdout and diagnostics to stderr, and waits for the CLI to finish. It inherits
-the optional `SHIP_MODEL` and the repository marker `SHIP_AGENT_RUN`. Forward both
+the optional `SHIP_MODEL` and `SHIP_EFFORT` and the repository marker `SHIP_AGENT_RUN`. Forward both
 the working directory and environment to the CLI and its tools.
 
 For example, save this as `~/.local/bin/polyship-agent-cursor` for a Cursor CLI

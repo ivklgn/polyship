@@ -30,6 +30,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 | `test` | command | `SHIP_TEST` |
 | `agent` | Built-in name, installed `polyship-agent-NAME` selected as `NAME`, or absolute executable path | `SHIP_AGENT` |
 | `model` | Optional model identifier | `SHIP_MODEL` |
+| `effort` | Optional reasoning effort, as the agent CLI names it | `SHIP_EFFORT` |
 | `review` | `on`, `off` | `SHIP_REVIEW` (`1`, `0`) |
 | `review_how` | text | `SHIP_REVIEW_HOW` |
 | `rounds` | whole number ≥ 1 | `SHIP_ROUNDS` |

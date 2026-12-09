@@ -20,11 +20,13 @@
 #       moved while the gate ran, the rebase before the tests conflicted
 #   S13 the post-merge hook runs once, in the target's checkout, when the pre-merge hook is skipped
 #   S14 every run says where its time went, and merge.sh how long it waited for the lock
+#   S15 model and effort: claude gets --model --effort, codex -c model_reasoning_effort, an external adapter
+#       SHIP_EFFORT; a built-in with no effort flag refuses with exit 2 before any agent runs
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
 set -uo pipefail
-unset SHIP_MODEL MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW
+unset SHIP_MODEL SHIP_EFFORT MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 LAB=$(mktemp -d /tmp/wt-ship.XXXXXX); trap 'rm -rf "$LAB"' EXIT
 status=0
@@ -260,5 +262,27 @@ perl -MFcntl=:flock -e 'open(my $f, ">>", shift) or die; flock($f, LOCK_EX); ope
 until [ -f "$LAB/held" ]; do sleep 0.1; done
 ship "$LAB/r.s1" SHIP_REVIEW=0
 [ $rc = 0 ] && grep -Eq '^merge: got the merge lock after [1-9][0-9]* s' "$LAB/out" && ok "S14 merge.sh says how long it waited for the lock" || bad "S14 lock wait: exit $rc ($(grep 'merge lock' "$LAB/out"))"
+
+# --- S15 ---------------------------------------------------------------------------------------------
+repo
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o model=sonnet -o effort=medium -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model sonnet --effort medium' "$LAB/calls" &&
+  ok "S15 claude: --model sonnet --effort medium" || bad "S15 claude: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+repo
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=codex -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'codex exec --dangerously-bypass-approvals-and-sandbox -c model_reasoning_effort="low" -' "$LAB/calls" &&
+  ok "S15 codex: -c model_reasoning_effort=\"low\"" || bad "S15 codex: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+repo
+rm -f "$LAB/args"; rc=0; LAB="$LAB" "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=gemini -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 2 ] && unmoved && [ ! -f "$LAB/args" ] && grep -q 'takes no effort setting' "$LAB/out" &&
+  ok "S15 gemini with effort: exit 2, no agent ran" || bad "S15 gemini: exit $rc ($(tail -1 "$LAB/out"))"
+repo
+cat > "$LAB/eff" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null; [ "$#" = 0 ] && [ "$SHIP_EFFORT" = high ] || exit 11; echo 'REVIEW OK'
+STUB
+chmod +x "$LAB/eff"
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o "agent=$LAB/eff" -o effort=high -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && landed s1.txt && ok "S15 an external adapter reads SHIP_EFFORT" || bad "S15 external: exit $rc ($(tail -2 "$LAB/out"))"
 
 exit $status
