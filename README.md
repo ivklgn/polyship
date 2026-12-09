@@ -84,8 +84,8 @@ and source; an unknown key or a bad value stops the command with exit 2.
 | `review` | `on` | `off` skips the review step. |
 | `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
 | `agent` | `claude`, else `codex` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
-| `model` | CLI default | Model passed to the selected adapter. |
-| `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
+| `model` | `sonnet` for `claude`, else CLI default | Model passed to the selected adapter. |
+| `effort` | `medium` for `claude` and `codex`, else CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | A command run under the lock before the merge, for worktrees that skipped `post-start`. |
 | `rounds` | `10` | Merge rounds per run. |
@@ -113,11 +113,26 @@ The session already reviewed its work (for example, an orchestrator ran a review
 polyship ship -o review=off
 ```
 
-The review costs more than it should (it runs on every ship, on the CLI's default model and effort):
+### What a ship costs
+
+The agent runs once per ship for the review, and once per rebase conflict. Every agent run is billed by your agent CLI.
+The review is the most expensive part: on a strong model at high effort it can take 10 minutes and many tokens, on
+every ship of every session. So polyship does not take your CLI's interactive defaults: `claude` runs on `sonnet` at
+`medium` effort, `codex` on its own model at `medium` effort. The first line of the review names what runs:
+
+```text
+ship: review by claude (model sonnet, effort medium)
+```
+
+Pay more only where it pays off, or skip the review when another step already did it:
 
 ```bash
-polyship ship -o model=sonnet -o effort=medium
+polyship ship -o model=opus -o effort=high      # a stronger review
+polyship ship -o review=off                     # the session already reviewed this commit
 ```
+
+A review skill in `review_how` can start its own subagents on their own models; check what it runs before you
+make it the default of every ship. Other built-in agents run on their CLI's default model: set `model` for them.
 
 ### Choose the agent
 

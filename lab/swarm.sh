@@ -110,7 +110,7 @@ node --test && sleep $SUITE
 J
 chmod +x scripts/suite.sh
 printf '[pre-merge]\ntest = "scripts/suite.sh"\n' > .config/wt.toml
-BIN=${BIN:-$HERE/bin}; cp "$BIN/merge.sh" "$BIN/ship.sh" "$BIN/lib.sh" scripts/   # BIN=<dir>: another copy, for before/after
+BIN=${BIN:-$HERE/bin}; cp "$BIN/merge.sh" "$BIN/ship.sh" "$BIN/lib.sh" "$BIN/agents.sh" scripts/   # BIN=<dir>: another copy, for before/after
 [ ! -f "$BIN/agents.sh" ] || cp "$BIN/agents.sh" scripts/
 cat > CLAUDE.md <<'J'
 # How work lands here
@@ -156,6 +156,9 @@ fi
 chmod +x "$LAB/bin/$SWARM_AGENT"
 export PATH="$LAB/bin:$PATH" MERGE_EVENTS="$D/events.jsonl" SHIP_REVIEW=${SWARM_REVIEW:-0} SHIP_AGENT=$SWARM_AGENT
 export SHIP_REVIEW_HOW="for correctness, the task in the commit messages, and tests that guard it"
+# ship.sh's own model and effort defaults would come after the wrapper's flags and win: give it the same values
+[ -z "${SHIP_AGENT_MODEL:-}" ] || export SHIP_MODEL=$SHIP_AGENT_MODEL
+[ -z "${SHIP_AGENT_EFFORT:-}" ] || export SHIP_EFFORT=$SHIP_AGENT_EFFORT
 
 # host sampler: every claude process (sessions and the agents ship.sh calls), and the load
 ( while :; do
