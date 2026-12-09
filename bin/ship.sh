@@ -13,6 +13,9 @@
 #   SHIP_ROUNDS=10          merge rounds per run (each round: merge.sh, and the agent when the rebase stops)
 #   SHIP_REVIEW_HOW="…"     how the agent reviews (default: "for correctness, the task in the commit messages, tests";
 #                           e.g. "with /my-review-skill")
+#   SHIP_MODEL=sonnet       the model of every agent step (default: the agent CLI's own)
+#   SHIP_EFFORT=medium      the reasoning effort of every agent step (default: the agent CLI's own); claude --effort,
+#                           codex model_reasoning_effort, an external adapter reads SHIP_EFFORT
 #
 # Commits are the session's job: the message must carry the intent, and only the
 # session knows it. A dirty tree stops here.
@@ -86,13 +89,22 @@ fi
 
 AGENT=${SHIP_AGENT:-$(command -v claude >/dev/null && echo claude || echo codex)}
 adapter=$(resolve_agent "$AGENT") || { echo "ship: unknown SHIP_AGENT=$AGENT (install polyship-agent-NAME or give an absolute adapter path)" >&2; exit 2; }
+# The model and effort go to a built-in CLI as its own flags; an external adapter reads SHIP_MODEL and SHIP_EFFORT.
+# A built-in with no effort flag refuses here, before any agent ran, not after a review it could not shape.
+args=()
+case "$adapter" in ship_agent_*) [ -z "${SHIP_MODEL:-}" ] || args=(--model "$SHIP_MODEL") ;; esac
+if [ -n "${SHIP_EFFORT:-}" ]; then
+  case "$adapter" in
+    ship_agent_claude) args+=(--effort "$SHIP_EFFORT") ;;
+    ship_agent_codex) args+=(-c "model_reasoning_effort=\"$SHIP_EFFORT\"") ;;
+    ship_agent_*) echo "ship: SHIP_AGENT=$AGENT takes no effort setting; drop SHIP_EFFORT or wrap the CLI in a polyship-agent-NAME adapter" >&2; exit 2 ;;
+  esac
+fi
 # the agent's marker names this repository only: its children (a test suite, the lab's stands) still merge elsewhere (R8d)
 agent_run=$(git rev-parse --path-format=absolute --git-common-dir)
 logs=$(git rev-parse --git-dir) # per worktree; the logs stay for diagnosis (ship-review.log, ship-test.log, ship-conflict.log)
 agent() { # <prompt> <stdout log>
   local rc=0
-  local -a args=()
-  case "$adapter" in ship_agent_*) [ -z "${SHIP_MODEL:-}" ] || args=(--model "$SHIP_MODEL") ;; esac
   before=$(fence)
   printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${args[@]+"${args[@]}"} | tee "$logs/$2" | tail -20 || rc=$?
   guard
