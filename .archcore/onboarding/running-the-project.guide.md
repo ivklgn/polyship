@@ -14,11 +14,14 @@ Reader: a contributor changing the scripts or the lab; the reader runs every ste
 
 ## Test
 
+Run these checks with stub agents. No CLI login is needed. The separate `@lab/swarm.sh` and `@lab/replay.sh` experiments can invoke real agents and incur charges.
+
 ```sh
 lab/recover.sh
 REPS=5 lab/lock.sh
 lab/ship-checks.sh
 lab/polyship-checks.sh
+lab/logs.sh
 ```
 
 ## Measure a change to the merge flow
@@ -32,7 +35,7 @@ python3 lab/summary.py /tmp/r.jsonl
 ## Land
 
 ```sh
-bin/merge.sh    # from a worktree; the pre-merge hook runs the four tests above
+bin/merge.sh    # From the task worktree. This runs all the checks above.
 ```
 
 ## Release
