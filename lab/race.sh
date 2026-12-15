@@ -101,13 +101,13 @@ EOF
   printf '[pre-merge]\nsuite = "scripts/suite.sh %s"\n' "$([ "$GATE" = hook ] && echo hook || echo merge)" > .config/wt.toml
   git add -A && git commit -qm init
   wt config approvals add --yes >/dev/null 2>&1 || true
-  # The stub agent for ship.sh: answers a review with REVIEW OK, a conflict with a resolution that keeps both sides.
+  # The stub agent for ship.sh: answers a review with REVIEW OK, a conflict with advice. The session writes the fix.
   mkdir -p "$LAB/bin"
   cat > "$LAB/bin/claude" <<EOF
 #!/usr/bin/env bash
 prompt=\$(cat)
 case "\$prompt" in
-  *"stopped on a conflict"*) "$HERE/lab/resolve.sh" "\$(perl -e "printf '%.2f', rand($THINK)")" ;;
+  *"stopped on a conflict"*) echo "CONFLICT FIX: keep both independent edits" ;;
   *) echo "REVIEW OK" ;;
 esac
 EOF
@@ -167,7 +167,7 @@ session() { # <i>
   p=$(cat "$LAB/path.$b"); KILL_AT=${S_KILL[$i]}
   sleep "${S_START[$i]}"; t0=$(now); log start "\"branch\":\"$b\",\"flaky\":${S_FLAKY[$i]},\"sem\":\"${S_SEM[$i]}\",\"kill\":\"${S_KILL[$i]}\",\"need\":\"${S_NEED[$i]}\",\"label\":\"${S_LABEL[$i]}\""
   while [ "$try" -lt "$TRIES" ]; do try=$((try + 1))
-    # Recovery a real agent does first: a rebase stopped by a kill (no conflicts) is continued; one with conflicts is resolved.
+    # The calling agent resolves after exit 6 or recovers an interrupted rebase after a kill.
     if in_rebase "$p"; then
       log recover "\"branch\":\"$b\""
       (cd "$p" && "$HERE/lab/resolve.sh" "$(perl -e "printf '%.2f', rand($THINK)")") >>"$LAB/$b.log" 2>&1

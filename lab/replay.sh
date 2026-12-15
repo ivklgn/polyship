@@ -2,7 +2,7 @@
 # Replay a real, human-resolved conflict through bin/ship.sh with a real agent, and compare the agent's
 # result with the human's. The source is a back-merge commit BM (parents: branch tip P1, mainline P2)
 # whose two parents conflict. The lab is a local clone with no remote: main = P2, branch = P1; ship.sh
-# rebases the branch onto main, calls the agent on every conflict, then merges. The oracle is the
+# rebases the branch onto main. A built-in advises (exit 6), a custom resolver may finish. The oracle is the
 # human's tree: `git diff BM main` after the run. Read-only for the source repository.
 #
 #   lab/replay.sh <repo> <bm-sha> [<out-dir>]
@@ -14,6 +14,12 @@
 set -uo pipefail
 SRC=$1; BM=$(git -C "$1" rev-parse "$2"); OUTD=${3:-/tmp/wt-replay}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+if [ -z "${SHIP_AGENT:-}" ]; then
+  # shellcheck source=bin/agents.sh
+  . "$HERE/bin/agents.sh"
+  SHIP_AGENT=$(detect_agent) || exit 2
+  export SHIP_AGENT
+fi
 P1=$(git -C "$SRC" rev-parse "$BM^1"); P2=$(git -C "$SRC" rev-parse "$BM^2")
 L="$OUTD/${BM:0:10}"; rm -rf "$L"; mkdir -p "$L/bin"
 git clone -q --shared --no-checkout "$SRC" "$L/repo"; cd "$L/repo" || exit 1
@@ -41,5 +47,7 @@ landed=false; git merge-base --is-ancestor mr main && landed=true
 diff_files=$(git diff --numstat "$BM" main -- $files | awk '{a+=$1; d+=$2} END{print a+0 "+" d+0 "-"}')
 diff_all=$(git diff --shortstat "$BM" main | sed 's/^ //')
 same=$(git diff --quiet "$BM" main -- $files && echo true || echo false)
+# A handoff leaves main at its starting point. No resolution exists to compare.
+if [ "$landed" = false ]; then same=null; diff_files=; diff_all=; fi
 printf '{"case":"%s","commits":%s,"conflicted":%s,"files":"%s","ship_rc":%s,"landed":%s,"agent_rounds":%s,"secs":%s,"same_as_human_on_conflicted":%s,"diff_conflicted":"%s","diff_tree":"%s"}\n' \
   "${BM:0:10}" "$commits" "$(echo "$files" | grep -c .)" "$(echo $files)" "$rc" "$landed" "$rounds" "$secs" "$same" "$diff_files" "$diff_all"

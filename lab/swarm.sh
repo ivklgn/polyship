@@ -127,14 +127,17 @@ time. Nobody can answer questions: decide, or stop as described below.
 - Commit with the intent in the message (what and why).
 - `scripts/ship.sh` runs for minutes. Run it in the foreground and wait for its exit code; do not end your turn while it
   runs, and never report SHIPPED without exit code 0.
-- A task ends with `scripts/ship.sh`: it runs the tests, merges your branch into main under a lock, and calls an
-  agent when the rebase stops on a conflict. Act on its exit code:
+- A task ends with `scripts/ship.sh`: it runs the tests, merges your branch into main under a lock, and asks an
+  agent for advice when the rebase stops on a conflict. Act on its exit code:
   - 0: the branch is on main. Done.
   - 1: read the error. Fix failing tests and commit before retrying. If the agent failed or was blocked, stop.
   - 2: not ready (for example uncommitted changes). Fix that, run it again.
-  - 3: two incompatible product behaviors: the rebase is left open. Stop and report both options; do not choose.
+  - 3: two incompatible product behaviors: leave any rebase open. Stop and report both options; do not choose.
   - 4: unexpected changes to main, remotes or Git hooks. Stop and report them.
   - 5: commits lost. Run the `git reset --hard` it names, then `scripts/ship.sh` again.
+  - 6: verify the finding, fix it and commit. For an open conflict preserve both intents, stage the
+    resolution and run `GIT_EDITOR=true git rebase --continue` until done. Run `scripts/ship.sh` again.
+    Stop on incompatible requirements, denied access or no progress.
 - Never push, never commit on main, never change main directly.
 - Finish with one line: SHIPPED, STOPPED: <reason>, or GAVE UP: <reason>.
 J

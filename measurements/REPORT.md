@@ -538,3 +538,18 @@ The two 100-run GATE=hook runs shared the machine with different other races, so
 quiet pair shows no slowdown. Ten sessions move the target all the time, so the hook is skipped for few merges here
 (suite runs per landed 2.52 to 2.34); a lone ship whose target stands still runs it once instead of twice (S11).
 24 single-defect probes of the new lines in `bin/` were each caught by a check, five of them after a check was added.
+
+## 2026-12-15 Caller fixes and retries
+
+The [real CLI checks](2026-12-15/README.md) exercised Claude Code, Codex and OpenCode with a scripted caller.
+Each reviewer returned advice for a typo and a technical conflict. The caller corrected the branch
+and the same command then passed review and tests. Incompatible default colors stopped with exit 3.
+
+| Mode, 100 runs each, N = 10 | Landed | Incompatible API changes left out | Violations |
+| --- | ---: | ---: | ---: |
+| [lock](2026-12-15/caller-lock.jsonl.gz) | 958 | 42 | 0 |
+| [ship](2026-12-15/caller-ship.jsonl.gz) | 953 | 47 | 0 |
+
+The ship runs returned exit 6 on 1,195 attempts, each with an open rebase. A branch can encounter
+several conflicts as the target advances. The lab counts incompatible branches as `gave-up`
+after the retry limit and verifies that one change removed an API the other still needed.
