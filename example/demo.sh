@@ -1,41 +1,71 @@
 #!/usr/bin/env bash
-# Three sessions finish their tasks at the same moment; polyship lands them one at a time, each tested on top of
-# the one before. The sessions are scripted and the review step is off, so no agent and no API key is needed.
-# Everything happens in a new directory under /tmp. Needs wt (Worktrunk), git and perl. polyship runs from this
-# checkout (bin/polyship on PATH), as an installed one would: the app holds only its configuration.
-#
-#   example/demo.sh
+# Run from a Polyship checkout. Only the temporary copy of app/ gets a Git history.
 set -euo pipefail
-here=$(cd "$(dirname "$0")/.." && pwd)
-export PATH="$here/bin:$PATH"
+here=$(cd "$(dirname "$0")" && pwd)
 demo=$(mktemp -d /tmp/polyship-demo.XXXXXX)
-git init -q -b main "$demo/app"; cd "$demo/app"
+echo "Demo repository: $demo/app"
 
-# The project: its test command is the merge gate. Here a 2-second "suite" that fails on a TODO.
-mkdir -p .config
-cat > .config/wt.toml <<'EOF'
-[pre-merge]
-test = "sleep 2 && ! grep -rq TODO --include='*.txt' ."
-EOF
-echo "# app" > README.md
-git add -A; git commit -qm "chore: the app, with its polyship configuration"
+# Keep Git identity, Worktrunk settings and hook approvals local to the demo.
+export PATH="$here/../bin:$PATH" HOME="$demo/home" XDG_CONFIG_HOME="$demo/home/.config"
+mkdir -p "$XDG_CONFIG_HOME"
+cp -R "$here/app" "$demo/app"
+cd "$demo/app"
+git init -q -b main
+git config user.name "Demo"
+git config user.email "demo@example.com"
+git add .
+git commit -qm "Start with Q for quit and a test for duplicate keys"
 
-# Three sessions, each in its own worktree, each with one committed task.
-for task in greet bye help; do
-  wt switch --create "$task" --no-cd >/dev/null 2>&1
-  wt_dir=$(git worktree list --porcelain | awk -v b="branch refs/heads/$task" '/^worktree /{w=substr($0,10)} $0==b{print w}')
-  echo "$task" > "$wt_dir/$task.txt"
-  git -C "$wt_dir" add -A; git -C "$wt_dir" commit -qm "feat: $task command"
+echo
+echo "1. Test each shortcut on its own branch"
+for task in print help preview; do
+  key=P
+  if [ "$task" = help ]; then key=H; fi
+  git worktree add -q -b "$task" "$demo/$task" main
+  (
+    cd "$demo/$task"
+    echo "$key $task" > "shortcuts/$task.txt"
+    git add "shortcuts/$task.txt"
+    git commit -qm "Bind $key to $task for keyboard users"
+    sh test.sh
+    echo "   $key  $task passed"
+  )
 done
 
-# All three ship at once; the lock lets one merge in at a time.
-echo "== three sessions run polyship ship at the same time"
-for task in greet bye help; do
-  wt_dir=$(git worktree list --porcelain | awk -v b="branch refs/heads/$task" '/^worktree /{w=substr($0,10)} $0==b{print w}')
-  (cd "$wt_dir" && polyship ship -o review=off 2>&1 | grep '^ship:' | sed "s/^/[$task] /"; echo "[$task] exit ${PIPESTATUS[0]}") &
+echo
+echo "2. Run polyship ship -o review=off in all three worktrees at once"
+pids=()
+for task in print help preview; do
+  polyship ship -C "$demo/$task" -o review=off > "$demo/$task.log" 2>&1 &
+  pids+=("$!")
 done
-wait
 
-echo; echo "== main: one merge commit per task, each one a tested tree"
-git log --graph --format='%s' main
-echo; echo "(the demo repository: $demo/app)"
+# Only a failure from the duplicate-key test is an expected rejection.
+blocked=0
+i=0
+for task in print help preview; do
+  rc=0
+  wait "${pids[$i]}" || rc=$?
+  i=$((i + 1))
+  if [ "$rc" = 0 ] && git merge-base --is-ancestor "$task" main; then
+    echo "   $task merged (exit 0)"
+  elif [ "$rc" = 1 ] && [ "$task" != help ] && grep -q 'Duplicate key P' "$demo/$task.log" && [ ! -e "shortcuts/$task.txt" ]; then
+    echo "   $task blocked (exit 1) — P is already taken"
+    blocked=$((blocked + 1))
+  else
+    cat "$demo/$task.log" >&2
+    exit 1
+  fi
+done
+
+echo
+echo "3. Check the result on main"
+[ "$blocked" = 1 ] && [ "$(git rev-list --count --merges main)" = 2 ] || {
+  echo "Expected two merges and one blocked shortcut" >&2
+  exit 1
+}
+sh test.sh
+git log --first-parent --merges --reverse --format='   %s' main
+echo
+cat shortcuts/*.txt
+echo "Tests passed on main. Inspect the worktrees and logs in $demo"

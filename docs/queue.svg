@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 244" width="900" height="244" role="img" aria-labelledby="title desc">
+  <title id="title">Three agents, one merge queue</title>
+  <desc id="desc">Claude Code, Codex and OpenCode each send a branch to Polyship. After review and tests, passing branches merge into main one at a time.</desc>
+  <style>
+    text { font: 600 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #333835 }
+    .note { font-size: 22px; font-weight: 450; fill: #525b55 }
+    .main { font: 600 28px ui-monospace, "SFMono-Regular", Consolas, monospace }
+    .product { font-size: 32px; font-weight: 700 }
+    path, circle { fill: none; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <defs>
+    <g id="branch" stroke-width="2.8">
+      <path d="M4 5v15M4 19C4 10 20 17 20 4"/>
+      <circle cx="4" cy="1" r="3.4"/>
+      <circle cx="4" cy="23" r="3.4"/>
+      <circle cx="20" cy="1" r="3.4"/>
+    </g>
+  </defs>
+  <rect width="900" height="244" rx="16" fill="#f2f1eb"/>
+
+  <!-- Three task branches enter the queue independently. -->
+  <g stroke="#a46b48">
+    <use href="#branch" x="34" y="44"/>
+    <path d="M254 56H280C309 56 306 94 334 94H360" stroke-width="3"/>
+  </g>
+  <g stroke="#537699">
+    <use href="#branch" x="34" y="110"/>
+    <path d="M254 122H360" stroke-width="3"/>
+  </g>
+  <g stroke="#447969">
+    <use href="#branch" x="34" y="176"/>
+    <path d="M254 188H280C309 188 306 150 334 150H360" stroke-width="3"/>
+  </g>
+  <text x="80" y="65">Claude Code</text>
+  <text x="80" y="131">Codex</text>
+  <text x="80" y="197">OpenCode</text>
+
+  <rect x="360" y="59" width="222" height="126" rx="18" fill="#e3e6dd" stroke="#a3aea0" stroke-width="2"/>
+  <g text-anchor="middle">
+    <text x="471" y="116" class="product">Polyship</text>
+    <text x="471" y="151" class="note">Review &amp; test</text>
+  </g>
+
+  <!-- Each color reaches main in its own merge commit. -->
+  <path d="M582 122H858m-12-11 12 11-12 11" stroke="#5c655e" stroke-width="3.5"/>
+  <g stroke-width="5">
+    <circle cx="644" cy="122" r="11" stroke="#a46b48" style="fill:#f2f1eb"/>
+    <circle cx="718" cy="122" r="11" stroke="#537699" style="fill:#f2f1eb"/>
+    <circle cx="792" cy="122" r="11" stroke="#447969" style="fill:#f2f1eb"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="718" y="86" class="main">main</text>
+    <text x="718" y="175" class="note">One merge at a time</text>
+  </g>
+</svg>
