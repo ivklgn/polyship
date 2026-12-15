@@ -9,7 +9,7 @@
 #   S4  a review that leaves uncommitted changes: exit 1
 #   S5  the fence: the agent adds a remote, plants a hook, moves the target: exit 4, target unmoved by ship
 #   S6  red tests before the queue: exit 1, the test log tail on stderr
-#   S7  a conflict: resolved by the agent lands; OWNER DECISION NEEDED: exit 3, rebase open; left open: exit 1
+#   S7  a conflict: resolved by a custom adapter lands; OWNER DECISION NEEDED: exit 3, rebase open; left open: exit 1
 #   S8  MERGE_PREPARE: one that fails is a merge failed without a conflict, exit 1; one that succeeds runs, then lands
 #   S9  built-in and external adapters receive the prompt, options and repository marker
 #   S10 every run leaves ship-result ("<exit code> <time> <branch>") and ship.log in the worktree's git dir, also when
@@ -23,6 +23,8 @@
 #   S15 each CLI keeps its own settings unless requested, unsupported overrides stop before the agent runs
 #   S16 auto-select the only installed CLI, never fall back or choose between multiple CLIs
 #   S17 an agent denied access stops the run without a retry or a merge
+#   S18 advice returns to the caller, only the corrected branch passes review and tests
+#   S19 a built-in reviewer that writes cannot approve its own work
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
@@ -120,8 +122,8 @@ conflict() { # s1 and main both edit line b
 }
 open() { [ -d "$(git -C "$LAB/r.s1" rev-parse --git-dir)/rebase-merge" ]; }
 conflict
-ship "$LAB/r.s1" SHIP_REVIEW=0
-[ $rc = 0 ] && git -C "$LAB/r" show main:f.txt | grep -q "b s1" && git -C "$LAB/r" show main:f.txt | grep -q "b main" && ok "S7 conflict resolved by the agent: landed with both sides" || bad "S7 conflict resolved: exit $rc ($(tail -1 "$LAB/out"))"
+ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_AGENT="$LAB/bin/claude"
+[ $rc = 0 ] && git -C "$LAB/r" show main:f.txt | grep -q "b s1" && git -C "$LAB/r" show main:f.txt | grep -q "b main" && ok "S7 conflict resolved by a custom adapter: landed with both sides" || bad "S7 conflict resolved: exit $rc ($(tail -1 "$LAB/out"))"
 conflict
 ship "$LAB/r.s1" SHIP_REVIEW=0 STUB_CONFLICT='echo "OWNER DECISION NEEDED: b s1 vs b main"'
 [ $rc = 3 ] && unmoved && open && ok "S7 OWNER DECISION NEEDED: exit 3, rebase left open" || bad "S7 owner decision: exit $rc"
@@ -247,7 +249,7 @@ gate "$LAB/r.s1"
 hooks
 sed -i.bak 's/^b$/b s1/' "$LAB/r.s1/f.txt"; rm "$LAB/r.s1/f.txt.bak"; git -C "$LAB/r.s1" commit -qam "s1: edit b"
 sed -i.bak 's/^b$/b main/' "$LAB/r/f.txt"; rm "$LAB/r/f.txt.bak"; git -C "$LAB/r" commit -qam "main: edit b"
-gate "$LAB/r.s1"
+gate "$LAB/r.s1" SHIP_AGENT="$LAB/bin/claude"
 [ $rc = 0 ] && [ "$(pre)" = "main " ] && git -C "$LAB/r" show main:f.txt | grep -q "b s1" && ok "S12 a conflict before the tests: the hook ran under the lock on the resolved branch" || bad "S12 conflict: exit $rc, hook runs '$(pre)' ($(tail -1 "$LAB/out"))"
 
 # --- S14 ---------------------------------------------------------------------------------------------
@@ -350,8 +352,8 @@ auto_ship -o agent=claude
   ok "S16 missing explicit CLI: no fallback" || bad "S16 missing: exit $rc ($(cat "$LAB/out"))"
 conflict
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o review=off > "$LAB/out" 2>&1 || rc=$?
-[ "$rc" = 2 ] && unmoved && open && [ "$(calls)" = 0 ] && grep -q 'rebase left open' "$LAB/out" &&
-  ok "S16 conflict requires a selection even with review off" || bad "S16 conflict: exit $rc ($(tail -4 "$LAB/out"))"
+[ "$rc" = 6 ] && unmoved && open && [ "$(calls)" = 0 ] && grep -q 'rebase left open' "$LAB/out" &&
+  ok "S16 review off without a selected CLI: hand conflict to caller" || bad "S16 conflict: exit $rc ($(tail -4 "$LAB/out"))"
 
 # S17: failed commands and explicit refusals are terminal, regardless of their stdout.
 repo
@@ -363,9 +365,44 @@ ship "$LAB/r.s1" SHIP_REVIEW=0 STUB_CONFLICT='echo "CONFLICT BLOCKED: permission
 [ "$rc" = 1 ] && unmoved && open && [ "$(calls)" = 1 ] && grep -q "CONFLICT BLOCKED" "$LAB/out" &&
   ok "S17 denied conflict: rebase stays open" || bad "S17 denied conflict: exit $rc"
 conflict
-ship "$LAB/r.s1" SHIP_AGENT=codex SHIP_MODEL='team-model' SHIP_EFFORT=low
-[ "$rc" = 0 ] && [ "$(calls)" = 2 ] &&
+ship "$LAB/r.s1" SHIP_AGENT=codex SHIP_MODEL='team-model' SHIP_EFFORT=low STUB_CONFLICT='echo "CONFLICT FIX: keep both"'
+[ "$rc" = 6 ] && open && unmoved && [ "$(calls)" = 2 ] &&
   [ "$(grep -cxF 'codex exec --model team-model -c model_reasoning_effort="low" -' "$LAB/calls")" = 2 ] &&
   ok "S17 review and conflict use the same explicit options" || bad "S17 repeated options: exit $rc ($(tail -3 "$LAB/out"))"
+
+# S18: the caller makes and commits the correction. A second ship reviews it again.
+hooks
+tip=$(git -C "$LAB/r.s1" rev-parse HEAD)
+ship "$LAB/r.s1" SHIP_TEST= STUB_REVIEW='echo "REVIEW FIX: correct s1.txt"'
+[ "$rc" = 6 ] && unmoved && [ ! -e "$LAB/pre" ] && [ "$(calls)" = 1 ] &&
+  [ "$(git -C "$LAB/r.s1" rev-parse HEAD)" = "$tip" ] && [ -z "$(git -C "$LAB/r.s1" status --porcelain)" ] &&
+  grep -q 'repeat the same ship command' "$LAB/out" && grep -q 'Read only' "$LAB/prompt" &&
+  ok "S18 advice before tests, no writes or retries" || bad "S18 advice: exit $rc"
+echo corrected >"$LAB/r.s1/s1.txt"
+git -C "$LAB/r.s1" commit -qam 'Correct s1'
+ship "$LAB/r.s1" SHIP_TEST=
+[ "$rc" = 0 ] && [ "$(calls)" = 2 ] && [ "$(pre)" = "main " ] && grep -qx corrected "$LAB/r/s1.txt" &&
+  ok "S18 caller's correction reviewed, tested and merged" || bad "S18 retry: exit $rc"
+repo
+ship "$LAB/r.s1" STUB_REVIEW='echo "OWNER DECISION NEEDED: red vs green"'
+[ "$rc" = 3 ] && unmoved && ! open && ok "S18 owner decision at review" || bad "S18 decision: exit $rc"
+for verdict in 'echo "REVIEW FIX:   "' 'echo "REVIEW FIX: edit"; echo prose' 'echo "REVIEW FIX: edit"; exit 6'; do
+  ship "$LAB/r.s1" STUB_REVIEW="$verdict"
+  [ "$rc" = 1 ] && unmoved && ok "S18 reject invalid advice or CLI failure ($verdict)" || bad "S18 $verdict: exit $rc"
+done
+
+# S19: check a committed edit, an unstaged edit to a conflicted file and an unexpected rebase completion.
+repo
+ship "$LAB/r.s1" STUB_REVIEW='echo wrong > s1.txt; git commit -qam wrong; echo REVIEW OK'
+[ "$rc" = 1 ] && unmoved && grep -q 'changed HEAD' "$LAB/out" &&
+  ok "S19 nested commit rejected" || bad "S19 nested commit: exit $rc"
+conflict
+ship "$LAB/r.s1" STUB_CONFLICT='echo wrong > f.txt; echo "CONFLICT FIX: keep both"'
+[ "$rc" = 1 ] && unmoved && open && grep -q 'modified the conflict' "$LAB/out" &&
+  ok "S19 unexpected conflict edit stopped" || bad "S19 conflict edit: exit $rc"
+conflict
+ship "$LAB/r.s1"
+[ "$rc" = 1 ] && unmoved && ! open && grep -q 'modified the conflict' "$LAB/out" &&
+  ok "S19 unexpected rebase completion stopped" || bad "S19 conflict completion: exit $rc"
 
 exit $status

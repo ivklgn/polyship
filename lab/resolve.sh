@@ -14,8 +14,8 @@ for _ in 1 2 3 4 5 6 7 8; do
     perl -i -ne 'if(/^<<<<<<< /){$s=1;next} if(/^\|\|\|\|\|\|\| /){$s=2;next} if(/^=======$/){$s=1;next} if(/^>>>>>>> /){$s=0;next} print unless $s==2' "$f"
     git add "$f"
   done
-  # a conflict resolved to nothing: this commit's intent is already on the target. Do what ship.sh's conflict prompt
-  # says: name it in merge-dropped (old bin/ ignores the file), skip it. Only after a real conflict: a rebase stopped by
+  # a conflict resolved to nothing: this commit's intent is already on the target. The caller
+  # names it in merge-dropped (old bin/ ignores the file) and skips it. Only after a real conflict: a rebase stopped by
   # a SIGKILL also has the index at HEAD, and skipping there would drop work
   if [ -n "$conflicted" ] && [ -d "$gd/rebase-merge" ] && git diff --cached --quiet HEAD 2>/dev/null; then
     git rev-parse REBASE_HEAD >> "$gd/merge-dropped" 2>/dev/null; git rebase --skip >/dev/null 2>&1 || true; continue

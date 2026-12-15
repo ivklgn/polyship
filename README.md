@@ -28,7 +28,7 @@ Set up Polyship in this repo. Use our tests and keep merges local.
 Follow https://raw.githubusercontent.com/ivklgn/polyship/main/INSTALL.md
 ```
 
-**Use trusted repositories only.** Polyship runs your project hooks. Check which provider will receive your code. The reviewer uses its own CLI permissions and may be able to read the diff but unable to commit fixes.
+**Use trusted repositories only.** Polyship runs your project hooks. Check which provider will receive your code. The reviewer only needs read access. The agent working on the task makes the edits.
 
 <details>
 <summary><strong>Set up by hand</strong> · macOS or Linux</summary>
@@ -59,26 +59,30 @@ Review the hooks before approving them with `wt config approvals add --yes`. Com
 
 Copy this into `AGENTS.md` or `CLAUDE.md`. Replace `main` if your default branch differs.
 
-With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship uses it automatically. With several, name the reviewer in the command below, for example `polyship ship -o agent=opencode`. The reviewer can be different from the agent writing the code.
+With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship uses it automatically. With several, set the reviewer once in the instructions below. For example, use `polyship ship -o agent=opencode`.
 
 ```markdown
 ## Shipping
 
-- Work on a task branch in its own worktree. Never commit, merge or reset on `main`.
+- Work in a task worktree. Never commit, merge or reset on `main`.
 - Commit your changes and explain why in the commit message.
 - Run `polyship ship` in the foreground from the clean worktree. Do not pipe it.
-- Wait for exit 0 before reporting success. This merges locally. Do not push.
-- On failure, report the exit code and the error. On exit 3, leave the rebase
-  open and ask the owner to choose between the two behaviors.
+- Exit 0 means merged locally. Only then report success. Do not push.
+- Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
+  fix it and commit. For `CONFLICT FIX`, resolve the open rebase using both
+  commit messages, stage the files and run `GIT_EDITOR=true git rebase --continue`
+  until done. Repeat the same ship command. Stop if you make no progress.
+- On exit 3 or incompatible requirements, ask the owner to choose. Leave any
+  rebase open. For other errors, report the code and reason. Never raise permissions.
 ```
 
 ## How it works
 
-1. **Review.** Your chosen agent reviews the branch and can commit fixes or block the merge. It uses its own model and effort settings. Already reviewed? Add `-o review=off`.
+1. **Review.** Your CLI reviews the branch using its own settings. If it finds a problem, the agent that ran `ship` fixes it, commits and runs `ship` again. Already reviewed? Add `-o review=off`.
 2. **Tests.** Polyship rebases onto the current target if needed and runs your `[pre-merge]` hook before joining the queue. **Without a test hook, code can merge untested.**
 3. **Merge.** One lock covers all worktrees in the clone. Polyship reuses the test result only if the same commit can merge unchanged. Each branch gets a merge commit.
 
-**Rebase conflict?** The selected agent can resolve conflicts using the commit messages, even with review off. If it needs a product decision, it leaves the rebase open and exits with `3`.
+**Rebase conflict?** Polyship releases the lock. The agent that ran `ship` resolves the conflict and retries. If you ran it by hand, [follow the steps for exit 6](docs/reference.md#fix-and-retry). A product choice goes to the owner.
 
 <details>
 <summary>Supported agents and custom adapters</summary>

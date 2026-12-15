@@ -21,7 +21,7 @@ app/
 test = "sh test.sh"
 ```
 
-**[AGENTS.md](app/AGENTS.md)** tells a coding agent to commit first, run `polyship ship` and wait for exit 0. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists. With multiple CLIs on your machine, [choose the reviewer](../docs/reference.md#choose-the-agent) in that command.
+**[AGENTS.md](app/AGENTS.md)** tells the agent that wrote the code to run `polyship ship`. If the reviewer finds an issue, the same agent fixes it, commits and tries again. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists. With multiple CLIs on your machine, [choose the reviewer](../docs/reference.md#choose-the-agent) in that command.
 
 The CLI lives on the machine. There is no `polyship/` directory, copied merge script or CI workflow in the app. Logs and locks stay in Git's metadata. By default nothing is pushed.
 
@@ -58,7 +58,19 @@ P print
 Q quit
 ```
 
-The demo succeeds only when **two branches merge, the duplicate fails and the tests pass on main**. The blocked branch's exit 1 is expected. A Git conflict that requires a product decision would be a different outcome (exit 3).
+The demo succeeds only when **two branches merge, the duplicate fails and the tests pass on main**. The blocked branch's exit 1 is expected.
+
+### What changes with review on?
+
+Suppose the task says “Use V for Preview” but the agent assigned P. A reviewer can catch this before the tests run.
+
+```text
+ship: REVIEW FIX: shortcuts/preview.txt uses P. The task calls for V.
+ship: fix the findings in this worktree and commit the changes.
+ship: then repeat the same ship command. Stop if no progress or permission is denied.
+```
+
+That is exit 6. The original agent checks the task, changes the file to `V preview`, commits and repeats `polyship ship`. If both tasks explicitly require P, the owner must choose (exit 3).
 
 ## Inspect or fix the blocked branch
 

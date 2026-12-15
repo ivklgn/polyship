@@ -27,13 +27,13 @@ Needs bash, perl, git ≥ 2.40 (`bin/` uses `rev-parse --path-format`, 2.31, and
 | `lab/summary.py` | per-mode numbers from the JSON lines | `python3 lab/summary.py /tmp/r.jsonl` |
 | `lab/lock.sh` | the lock's failure points with a stub `wt` (T1-T6: two holders, a kill at start, a reused pid, signals, takeover time, a daemon that inherits the lock); a regression guard | `REPS=50 lab/lock.sh` |
 | `lab/recover.sh` | Replays known failures including interrupted merges and denied Git writes on `main`, `master` and a custom target. | `lab/recover.sh` |
-| `lab/ship-checks.sh` | S1–S17 cover reviews, tests, conflicts, CLI selection, overrides and permission failures with stub agents. | `lab/ship-checks.sh` |
+| `lab/ship-checks.sh` | S1–S19 cover reviews, caller fixes, retries, conflicts, CLI selection, overrides and permission failures with stub agents. | `lab/ship-checks.sh` |
 | `lab/kill-stress.sh` | one SIGKILL at a random moment of ship.sh, then the recovery its messages ask for, repeated (`REPS`); counts landed, lost and stuck sessions | `REPS=300 lab/kill-stress.sh` |
 | `lab/polyship-checks.sh` | P1–P9 cover packaging, install, updates, argument validation and `config` in a temporary HOME. | `lab/polyship-checks.sh` |
 | `lab/logs.sh` | Run history and archived output across worktrees. | `lab/logs.sh` |
 | `lab/agent-integration.sh` | [Check real CLIs](#check-real-clis) with synthetic changes in temporary worktrees. | `lab/agent-integration.sh review opencode` |
 | `lab/swarm.sh` | Paid experiment with concurrent sessions. Explicitly set `SWARM_AGENT` to `claude` or `codex`. | `SWARM_AGENT=NAME lab/swarm.sh` |
-| `lab/replay.sh` | a real human-resolved conflict of any repository, replayed through `ship.sh` with a real agent, diffed against the human | `SHIP_AGENT=NAME lab/replay.sh <repo> <back-merge-sha>` |
+| `lab/replay.sh` | Replay a real conflict. Built-ins give advice, custom resolvers can finish the rebase for comparison. | `SHIP_AGENT=NAME lab/replay.sh <repo> <back-merge-sha>` |
 | `lab/merge-race.sh` | six fixed scenarios (the original acceptance stand) | `lab/merge-race.sh` |
 | `lab/merge-batch.sh` | model of a Bors-style batch queue against the serial lock | `N=8 SUITE_SLEEP=2 lab/merge-batch.sh` |
 
@@ -52,8 +52,13 @@ lab/agent-integration.sh decision opencode     # leave incompatible choices to t
 
 lab/agent-integration.sh ambiguous claude codex  # no selection, stop before review
 lab/agent-integration.sh skip claude codex       # review off, clean merge
-lab/agent-integration.sh late claude codex       # review off, stop at a conflict
+lab/agent-integration.sh late claude codex       # review off, caller resolves without a CLI
 ```
+
+For `fix` and `conflict` the reviewer is real. A scripted caller checks exit 6 and the unchanged
+worktree or open conflict, applies the known fixture change and repeats the same command.
+It checks the second review, tested commit, merge parents and tree. The test does not measure
+whether an unattended coding agent can make the correction with its own permissions.
 
 The default launcher is this checkout's `bin/polyship`. Set `POLYSHIP_BIN="$(command -v polyship)"`
 to test the installed version. The script prints a private temporary directory with the repository,

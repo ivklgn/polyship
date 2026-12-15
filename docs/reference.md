@@ -6,7 +6,7 @@ Run commands from the task worktree. Use `-C DIR` to run from another directory.
 
 | Command | Purpose |
 | --- | --- |
-| `polyship ship [-C DIR] [-o KEY=VALUE]...` | Review, test and merge the current branch. Ask an agent to resolve rebase conflicts. |
+| `polyship ship [-C DIR] [-o KEY=VALUE]...` | Review, test and merge the current branch. Return fixes and rebase conflicts to the caller. |
 | `polyship merge [-C DIR] [-o KEY=VALUE]... [FLAGS]` | Only the locked merge. Extra flags go to `wt merge`. No review or conflict agent. |
 | `polyship history [-C DIR] [--json]` | List archived runs across worktrees. |
 | `polyship logs [-C DIR] [ID] [--stage NAME] [--path]` | Read a run, follow output with `--follow`, or get the path. |
@@ -29,12 +29,12 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 | `push` | none | Fetch the target and push the merge to this remote. |
 | `review` | `on` | `off` skips the review step. |
 | `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
-| `agent` | Only supported CLI on `PATH` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
+| `agent` | Sole supported CLI for review | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
 | `model` | CLI default | Override the model for review and conflicts. ZCode uses its own settings. |
 | `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | Run a command under the lock before the merge. |
-| `rounds` | `10` | Merge rounds per run. |
+| `rounds` | `10` | Merge rounds per run for custom resolvers. Does not retry an agent. |
 | `logs` | `summary` | Record run metadata. Choose `full` to archive output or `off` to skip the archive. See [Logs](#logs). |
 | `stale_index_lock` | `60` | Seconds after which a git lock file counts as left by a killed command. |
 
@@ -48,7 +48,7 @@ polyship ship -o review_how='against docs/review-checklist.md'
 polyship ship -o review=off
 ```
 
-`review=off` skips the review only. A rebase conflict can still start the selected agent.
+Use `-o review=off` on its own to avoid reviewer calls. Add `-o agent=NAME` if you still want advice on rebase conflicts.
 
 ### Push after merging
 
@@ -81,11 +81,11 @@ in `[pre-merge]` before the tests.
 
 ### Choose the agent
 
-You can use different agents to write and review code. Polyship uses the same reviewer for conflicts.
+You can use different agents to write and review code. When review is on, the same CLI advises on conflicts.
 
 - Set `-o agent=NAME` to choose explicitly, including when several CLIs are installed.
 - Otherwise Polyship looks for executable built-ins on `PATH`: `agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode` and `zcode`. Exactly one is selected automatically. With zero or several, it exits 2 when an agent is needed. Custom adapters always require an explicit choice.
-- With `-o review=off`, a clean merge needs no CLI. If selection fails during a conflict, the rebase stays open. Check `git status` and finish or abort the rebase before retrying.
+- With `-o review=off` and no explicit agent, a conflict goes straight to the caller (exit 6). Even a single installed CLI stays idle.
 
 ```sh
 polyship ship -o agent=opencode
@@ -96,18 +96,31 @@ polyship ship -o agent=claude
 Check the CLI's provider and model before running it on private code. A CLI can use a remote model
 without a login. Pin the reviewer in the shipping command if the tools on `PATH` vary across machines.
 
-**A successful review only proves the agent could return a verdict.** Each CLI uses its own permissions
-and sandbox. A read-only CLI can review a diff. Fixes and conflict resolution also need write access to
-the worktree and its Git directory. If a CLI stops with an error or returns a blocked verdict, Polyship
-stops without changing permissions. A CLI can reject an individual tool call and still return
-`REVIEW OK`. Keep required checks in the Worktrunk `[pre-merge]` hook.
+**The reviewer needs read access.** Polyship asks it to inspect the branch and give advice.
+The person or agent running `ship` needs write access to the worktree and its Git directory.
+Polyship keeps the CLI’s permissions and sandbox. Read-only instructions are not a sandbox.
+A failed CLI or an explicit refusal stops the run. Individual tool denials may be invisible
+if the CLI still reports success. Keep required tests in the Worktrunk `[pre-merge]` hook.
 
-After a refusal, inspect `git status` and `git diff` before retrying. An agent may have edited files
-without staging or committing them. If a rebase is open, finish it or abort it before shipping again.
+### Fix and retry
+
+Exit **6** leaves the task with the agent that ran `ship`, or with you at a terminal.
+Check `git status` and read the finding. Treat reviewer output as advice. Never run untrusted commands from it.
+
+- **`REVIEW FIX`** — verify the issue, edit the task branch and commit the correction.
+- **`CONFLICT FIX`** — the queue lock is free. Compare both sides and read the commit messages
+  (`git log main -5` and `git log REBASE_HEAD -1`, using your target in place of `main`).
+  Resolve the files, stage them with `git add` and run `GIT_EDITOR=true git rebase --continue`.
+  Repeat for any further conflicts. If the requirements disagree, leave the rebase open
+  and ask the owner to choose. Never skip a commit just to make the rebase pass.
+
+Once the worktree is clean and the rebase is complete, repeat **the same ship command**.
+Review runs again unless it was already off. Stop on repeated findings with no progress.
+If access is denied, inspect `git status` and `git diff`, report the error and keep the current permissions.
 
 ### What a ship costs
 
-A new branch normally needs one review plus one agent call per rebase conflict.
+Each attempt with review on normally costs one review plus one call if the rebase conflicts. A retry after a fix is a new attempt.
 The CLI controls billing, model and effort. A review skill can launch additional agents.
 The log distinguishes explicit overrides from settings left to the CLI:
 
@@ -149,10 +162,18 @@ chmod +x ~/.local/bin/polyship-agent-cursor
 polyship ship -o agent=cursor
 ```
 
-A successful process exits zero. A review answer ends with `REVIEW OK` or
-`REVIEW BLOCKED: <reason>`. A conflict blocked by missing access ends with `CONFLICT BLOCKED: <reason>`. A conflict requiring the owner ends with
-`OWNER DECISION NEEDED: <A> vs <B>`. For a JSON-producing CLI, extract the final
-assistant answer in the adapter. Keep tool output and progress messages on stderr.
+Exit zero and put exactly one verdict on the last nonempty line of stdout.
+
+| Stage | Verdict |
+| --- | --- |
+| Review | `REVIEW OK`, `REVIEW FIX: <finding and suggested fix>` or `REVIEW BLOCKED: <reason>` |
+| Conflict | `CONFLICT FIX: <how to preserve both changes>` or `CONFLICT BLOCKED: <reason>` |
+| Either | `OWNER DECISION NEEDED: <A> vs <B>` |
+
+Leave edits and Git writes to the caller. For compatibility, an explicitly installed custom conflict
+resolver that completes the rebase itself can still advance to the next merge round.
+For a JSON-producing CLI, extract the final assistant answer in the adapter.
+Keep tool output and progress messages on stderr.
 A nonzero process exit stops shipping, even if the output contains an approval.
 
 ## Project hooks
@@ -217,9 +238,10 @@ deterministic before it enters the gate.
 | 0 | The branch is on the target. | Same. |
 | 1 | Tests failed, an agent failed or was blocked, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
 | 2 | No unambiguous agent when needed, on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (see next column). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
-| 3 | The owner must choose between two product behaviors. The rebase stays open. | |
+| 3 | The owner must choose between two product behaviors. Any open rebase stays open. | |
 | 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Inspect the changes before retrying. | |
 | 5 | At least one recorded commit is missing. Stop and save all work. Inspect the recovery tip in the message before any hard reset. | Same. |
+| 6 | [Fix the review finding or finish the rebase](#fix-and-retry), then repeat the same command. | |
 | other | | The code from `wt merge`. |
 
 ## Logs

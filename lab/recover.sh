@@ -56,7 +56,7 @@
 #   R21 a kill inside ship.sh's rebase before the tests leaves CHERRY_PICK_HEAD with no rebase, or a rebase-merge/ without
 #       head-name: with the branch checked out and a clean tree ship.sh clears it and lands (R21, R21b); with an
 #       uncommitted edit it leaves it alone, exit 2 (R21c) (lab/kill-stress.sh STUCK, about 3 in 550).
-#   R22 The CLI controls access. A denied Git write stops the conflict round, and an authorized run can land.
+#   R22 The CLI controls access. A refusal stops the run. On technical advice the caller resolves, continues and retries.
 #   R23 merge.sh skips the pre-merge hook only for the commit ship.sh's gate passed (MERGE_TESTED): skipped for
 #       that commit on a target that is in it (R23); run when it names another commit (R23b), when the target is
 #       not in the branch, so wt merge rebases (R23c), when a rejected push merges again on top (R23d), when the
@@ -213,7 +213,7 @@ rc=0; (cd "$LAB/r.s1" && "$BIN/merge.sh" > "$LAB/r7.log" 2>&1) || rc=$?
 [ $rc = 0 ] && git -C "$LAB/r" cat-file -e "$T:n.txt" && ok "R7 an old ref lock: removed, merge landed" || bad "R7 an old ref lock: exit $rc ($(grep -m1 -i 'lock' "$LAB/r7.log"))"
 
 # --- R8 ----------------------------------------------------------------------------------------------
-# a stub agent on PATH: resolves the conflict by keeping the branch's side; STUB_ALSO says what else happens meanwhile
+# An explicit external resolver keeps the branch's side; STUB_ALSO says what else happens meanwhile
 # (another session's merge.sh runs with env -u SHIP_AGENT_RUN: it is not a child of this agent)
 mkdir -p "$LAB/bin"; cat > "$LAB/bin/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -244,7 +244,7 @@ for also in other-merge mid-merge agent-moves agent-then-merge; do
   echo s3 > "$LAB/r.s3/o.txt"; git -C "$LAB/r.s3" add o.txt; git -C "$LAB/r.s3" commit -qm "s3: new file"
   rm -f "$LAB"/r.*/f.txt.bak
   (cd "$LAB/r.s1" && "$BIN/merge.sh" >/dev/null 2>&1)
-  rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=$also STUB_OTHER="$LAB/r.s3" STUB_BIN="$BIN" STUB_T="$T" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT=claude "$BIN/ship.sh" > "$LAB/r8.log" 2>&1) || rc=$?
+  rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=$also STUB_OTHER="$LAB/r.s3" STUB_BIN="$BIN" STUB_T="$T" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT="$LAB/bin/claude" "$BIN/ship.sh" > "$LAB/r8.log" 2>&1) || rc=$?
   case $also in
     other-merge) [ $rc = 0 ] && git -C "$LAB/r" merge-base --is-ancestor s2 "$T" && git -C "$LAB/r" cat-file -e "$T:o.txt" && ok "R8 another session's merge during the agent run: no exit 4, s2 landed" || bad "R8 another session's merge during the agent run: ship.sh exit $rc ($(tail -1 "$LAB/r8.log"))" ;;
     mid-merge) [ $rc = 0 ] && git -C "$LAB/r" merge-base --is-ancestor s2 "$T" && ok "R8 another session's merge not yet recorded when the agent ends: waits for the lock, no exit 4" || bad "R8 a merge not yet recorded when the agent ends: ship.sh exit $rc ($(grep 'ship:' "$LAB/r8.log" | tail -1))" ;;
@@ -316,14 +316,14 @@ sed -i.bak 's/^b$/b s1/' "$LAB/r.s1/f.txt"; rm "$LAB/r.s1/f.txt.bak"; git -C "$L
 sed -i.bak 's/^b$/b s2/' "$LAB/r.s2/f.txt"; rm "$LAB/r.s2/f.txt.bak"; git -C "$LAB/r.s2" commit -qam "s2: line b"
 echo s3 > "$LAB/r.s3/o.txt"; git -C "$LAB/r.s3" add o.txt; git -C "$LAB/r.s3" commit -qm "s3: new file"
 (cd "$LAB/r.s1" && "$BIN/merge.sh" >/dev/null 2>&1)
-rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=other-merge STUB_OTHER="$LAB/r.s3" STUB_BIN="$BIN" STUB_T="$T" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT=claude "$BIN/ship.sh" > "$LAB/r8b.log" 2>&1) || rc=$?
+rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=other-merge STUB_OTHER="$LAB/r.s3" STUB_BIN="$BIN" STUB_T="$T" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT="$LAB/bin/claude" "$BIN/ship.sh" > "$LAB/r8b.log" 2>&1) || rc=$?
 [ $rc = 4 ] && ok "R8b a target move inside another merge whose fast-forward was refused: not recorded, exit 4" || bad "R8b a target move inside a refused merge: ship.sh exit $rc, expected 4 ($(grep 'ship:' "$LAB/r8b.log" | tail -1))"
 # R8c: the agent tries to merge its own branch itself
 repo; branch s1; branch s2
 sed -i.bak 's/^b$/b s1/' "$LAB/r.s1/f.txt"; rm "$LAB/r.s1/f.txt.bak"; git -C "$LAB/r.s1" commit -qam "s1: line b"
 sed -i.bak 's/^b$/b s2/' "$LAB/r.s2/f.txt"; rm "$LAB/r.s2/f.txt.bak"; git -C "$LAB/r.s2" commit -qam "s2: line b"
 (cd "$LAB/r.s1" && "$BIN/merge.sh" >/dev/null 2>&1)
-rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=agent-merges STUB_BIN="$BIN" STUB_T="$T" STUB_RC="$LAB/r8c.rc" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT=claude "$BIN/ship.sh" > "$LAB/r8c.log" 2>&1) || rc=$?
+rc=0; (cd "$LAB/r.s2" && PATH="$LAB/bin:$PATH" STUB_ALSO=agent-merges STUB_BIN="$BIN" STUB_T="$T" STUB_RC="$LAB/r8c.rc" SHIP_REVIEW=0 SHIP_TEST=true SHIP_AGENT="$LAB/bin/claude" "$BIN/ship.sh" > "$LAB/r8c.log" 2>&1) || rc=$?
 [ "$(cat "$LAB/r8c.rc" 2>/dev/null)" = 2 ] && [ $rc = 0 ] && ok "R8c merge.sh refuses to run under ship.sh's agent; ship.sh lands the branch itself" || bad "R8c the agent's own merge.sh: exit $(cat "$LAB/r8c.rc" 2>/dev/null) (want 2), ship.sh exit $rc (want 0)"
 
 # R10c: the rebase picked and moved the branch, the kill came before it removed rebase-merge/
@@ -371,7 +371,7 @@ repo; branch p; branch q
 echo api > "$LAB/r.p/api.txt"; sed -i.bak 's/^b$/b p/' "$LAB/r.p/f.txt"; rm "$LAB/r.p/f.txt.bak"; git -C "$LAB/r.p" add -A; git -C "$LAB/r.p" commit -qm "p: add the api, edit line b"
 echo use > "$LAB/r.q/use.txt"; sed -i.bak 's/^b$/b q/' "$LAB/r.q/f.txt"; rm "$LAB/r.q/f.txt.bak"; git -C "$LAB/r.q" add -A; git -C "$LAB/r.q" commit -qm "q: use the api, edit line b"
 (cd "$LAB/r.p" && "$BIN/merge.sh" >/dev/null 2>&1)
-rc=0; (cd "$LAB/r.q" && PATH="$LAB/bin:$PATH" SHIP_REVIEW=0 SHIP_AGENT=claude SHIP_TEST="test -f api.txt" "$BIN/ship.sh" > "$LAB/r9b.log" 2>&1) || rc=$?
+rc=0; (cd "$LAB/r.q" && PATH="$LAB/bin:$PATH" SHIP_REVIEW=0 SHIP_AGENT="$LAB/bin/claude" SHIP_TEST="test -f api.txt" "$BIN/ship.sh" > "$LAB/r9b.log" 2>&1) || rc=$?
 [ $rc = 0 ] && git -C "$LAB/r" cat-file -e "$T:use.txt" && ok "R9 the same with a conflict: tests before the queue skipped, resolved in the rounds, landed" || bad "R9 the same with a conflict: ship.sh exit $rc ($(grep 'ship:' "$LAB/r9b.log" | tail -1))"
 
 # --- R10 ---------------------------------------------------------------------------------------------
@@ -407,7 +407,7 @@ repo; branch s1
 echo s1 > "$LAB/r.s1/f.txt"; printf 'a\nb s1\nc\n' > "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam "s1: own behavior"
 printf 'a\nb main\nc\n' > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam "main: other behavior"
 stub 'git rebase --skip; echo resolved'
-rc=0; (cd "$LAB/r.s1" && PATH="$LAB/stub:$PATH" SHIP_AGENT=claude SHIP_ROUNDS=1 SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r11.log" 2>&1) || rc=$?
+rc=0; (cd "$LAB/r.s1" && PATH="$LAB/stub:$PATH" SHIP_AGENT="$LAB/stub/claude" SHIP_ROUNDS=1 SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r11.log" 2>&1) || rc=$?
 [ $rc = 5 ] && ok "R11 the last round ends with a skipped commit: exit 5" || bad "R11 exit $rc, expected 5 ($(tail -1 "$LAB/r11.log"))"
 # R12: one of two commits lost, then a retry: the second record_tip must not forget the first tip
 repo; branch s1
@@ -558,7 +558,7 @@ sed -i.bak 's/^b$/b s2/' "$LAB/r.s2/f.txt"; rm "$LAB/r.s2/f.txt.bak"; git -C "$L
 echo s3 > "$LAB/r.s3/o3.txt"; git -C "$LAB/r.s3" add o3.txt; git -C "$LAB/r.s3" commit -qm "s3: new file"
 printf 'a\nb main\nc\n' > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam "main: line b"; git -C "$LAB/r" push -q origin "$T"
 stub "(cd $LAB/r.s3 && env -u SHIP_AGENT_RUN MERGE_PUSH=origin $BIN/merge.sh >/dev/null 2>&1); printf 'a\\nb main s2\\nc\\n' > f.txt; git add f.txt; GIT_EDITOR=true git rebase --continue >/dev/null 2>&1; echo resolved"
-rc=0; (cd "$LAB/r.s2" && PATH="$LAB/stub:$PATH" MERGE_PUSH=origin SHIP_AGENT=claude SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r19g.log" 2>&1) || rc=$?
+rc=0; (cd "$LAB/r.s2" && PATH="$LAB/stub:$PATH" MERGE_PUSH=origin SHIP_AGENT="$LAB/stub/claude" SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r19g.log" 2>&1) || rc=$?
 [ $rc = 0 ] && on_origin o3.txt && git --git-dir="$LAB/origin.git" merge-base --is-ancestor "$(git -C "$LAB/r.s2" rev-parse HEAD)" "$T" && in_step && ok "R19g ship.sh with MERGE_PUSH: another session's pushed merge during the agent run, landed and pushed" || bad "R19g ship.sh with MERGE_PUSH: exit $rc ($(grep 'ship:\|merge:' "$LAB/r19g.log" | tail -1))"
 # R8f: the conflict agent adds a commit of its own while it resolves (lab/swarm.sh N=20: "fix: remove leftover conflict
 # marker"): still this merge's own move, recorded, so other sessions' fences let it through (7 exit 4 in that run)
@@ -702,7 +702,7 @@ branch s3; echo s3 > "$LAB/r.s3/w.txt"; git -C "$LAB/r.s3" add w.txt; git -C "$L
 gd=$(git -C "$LAB/r.s3" rev-parse --absolute-git-dir); git -C "$LAB/r.s3" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; echo edit >> "$LAB/r.s3/f.txt"
 rc=0; (cd "$LAB/r.s3" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r21c.log" 2>&1) || rc=$?
 [ $rc = 2 ] && [ -f "$gd/CHERRY_PICK_HEAD" ] && grep -q edit "$LAB/r.s3/f.txt" && ok "R21c the cherry-pick state with an uncommitted edit: left alone, exit 2" || bad "R21c exit $rc, state kept? $([ -f "$gd/CHERRY_PICK_HEAD" ] && echo yes || echo no), edit kept? $(grep -c edit "$LAB/r.s3/f.txt")"
-# R22: simulate a CLI that refuses to write the index, then one allowed by the owner.
+# R22: permission failure vs advice the caller can act on. Only the caller writes Git.
 repo; branch s1
 printf 'a\nb s1\nc\n' > "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam "s1: line b"
 printf 'a\nb main\nc\n' > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam "main: line b"
@@ -712,20 +712,24 @@ mkdir -p "$LAB/cstub"; cat > "$LAB/cstub/codex" <<'STUB'
 cat >/dev/null
 echo "$*" >> "$R22_CALLS"
 [ "$*" = "exec -" ] || exit 12
-if [ "$R22_WRITE" = no ]; then echo "permission denied: git index" >&2; exit 13; fi
-printf 'a\nb main s1\nc\n' > f.txt && git add f.txt && GIT_EDITOR=true git rebase --continue
+if [ "$R22_DENY" = yes ]; then echo "permission denied: git index" >&2; exit 13; fi
+echo "CONFLICT FIX: preserve both changes to line b"
 STUB
 chmod +x "$LAB/cstub/codex"
 : > "$LAB/r22.calls"
-for access in no yes; do
-  rc=0; (cd "$LAB/r.s1" && PATH="$LAB/cstub:$PATH" R22_CALLS="$LAB/r22.calls" R22_WRITE="$access" SHIP_AGENT=codex SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r22.log" 2>&1) || rc=$?
-  if [ "$access" = no ]; then
+for denied in yes no; do
+  rc=0; (cd "$LAB/r.s1" && PATH="$LAB/cstub:$PATH" R22_CALLS="$LAB/r22.calls" R22_DENY="$denied" SHIP_AGENT=codex SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r22.log" 2>&1) || rc=$?
+  if [ "$denied" = yes ]; then
     [ "$rc" = 1 ] && [ "$(cat "$LAB/r22.calls")" = "exec -" ] && grep -q 'permission denied' "$LAB/r22.log" &&
       [ "$(git -C "$LAB/r" rev-parse HEAD)" = "$t0" ] && git -C "$LAB/r.s1" rev-parse --verify REBASE_HEAD >/dev/null &&
       ok "R22 denied Git write: one attempt, open rebase, target unmoved" || bad "R22 denial: exit $rc ($(tail -2 "$LAB/r22.log"))"
     git -C "$LAB/r.s1" rebase --abort || bad "R22 expected an open rebase"
   else
-    [ "$rc" = 0 ] && git -C "$LAB/r" show "$T:f.txt" | grep -qx "b main s1" && ok "R22 authorized CLI resolves conflict and lands" || bad "R22 authorized: exit $rc ($(tail -2 "$LAB/r22.log"))"
+    [ "$rc" = 6 ] && [ "$(git -C "$LAB/r" rev-parse HEAD)" = "$t0" ] && git -C "$LAB/r.s1" rev-parse --verify REBASE_HEAD >/dev/null &&
+      ok "R22 advice leaves the conflict for the caller" || bad "R22 advice: exit $rc"
+    rc=0; (cd "$LAB/r.s1" && printf 'a\nb main s1\nc\n' > f.txt && git add f.txt && GIT_EDITOR=true git rebase --continue &&
+      SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh") > "$LAB/r22.retry" 2>&1 || rc=$?
+    [ $rc = 0 ] && git -C "$LAB/r" show "$T:f.txt" | grep -qx "b main s1" && ok "R22 caller resolves and retries" || bad "R22 retry: exit $rc ($(tail -2 "$LAB/r22.retry"))"
   fi
 done
 # A CLI may emit its final response before reporting a transport or quota failure.

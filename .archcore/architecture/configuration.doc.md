@@ -18,12 +18,12 @@ Source: the key table in `@docs/reference.md` (Options), `@bin/polyship`, `@inst
 
 ## Ship (bin/ship.sh)
 - SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes --target=<target>`. Set to another command, the hook also runs under the lock
-- SHIP_AGENT — explicitly selected built-in CLI, installed `polyship-agent-NAME` or absolute adapter path. Without it @bin/agents.sh looks for one executable built-in when a review or conflict needs an agent. Zero or multiple matches require an explicit choice.
-- SHIP_MODEL — explicit model ID for review and conflict resolution. Omit to use the CLI settings. ZCode only supports its own model configuration.
+- SHIP_AGENT — explicitly selected built-in CLI, installed `polyship-agent-NAME` or absolute adapter path. Without it @bin/agents.sh looks for one executable built-in for review. Zero or multiple matches require an explicit choice for review. A conflict uses the same reviewer when available.
+- SHIP_MODEL — explicit model ID for review and conflict advice. Omit to use the CLI settings. ZCode only supports its own model configuration.
 - SHIP_EFFORT — explicit reasoning effort for `claude --effort`, Codex `model_reasoning_effort` or an external adapter. All CLIs keep their own effort when unset.
-- SHIP_REVIEW — `0` skips the review step
+- SHIP_REVIEW — `0` skips review. Without an explicit `SHIP_AGENT`, conflicts then return to the caller with exit 6 without calling a CLI.
 - SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; a review skill can be named here
-- SHIP_ROUNDS — merge rounds per ship.sh run; default 10
+- SHIP_ROUNDS — merge rounds in one invocation for custom conflict resolvers, default 10. The caller makes a new invocation after exit 6.
 - SHIP_AGENT_RUN — set by ship.sh for its agent runs to this repository's git common dir; merge.sh refuses to run in that repository
 
 ## Arguments (bin/polyship)
