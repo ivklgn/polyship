@@ -1,6 +1,6 @@
 ---
 title: "Repository run logs and history"
-status: draft
+status: accepted
 tags:
   - "logs"
   - "ship"
