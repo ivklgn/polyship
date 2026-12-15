@@ -28,7 +28,7 @@ Set up Polyship in this repo. Use our tests and keep merges local.
 Follow https://raw.githubusercontent.com/ivklgn/polyship/main/INSTALL.md
 ```
 
-**Use trusted repositories only.** Polyship runs your project hooks. The reviewer uses its own CLI permissions and sandbox. If a required action is denied, shipping stops.
+**Use trusted repositories only.** Polyship runs your project hooks. The reviewer keeps its CLI permissions and sandbox. If it reports a denied action, shipping stops.
 
 <details>
 <summary><strong>Set up by hand</strong> · macOS or Linux</summary>
@@ -83,7 +83,7 @@ With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship
 <details>
 <summary>Supported agents and custom adapters</summary>
 
-Built-ins: `claude`, `codex`, `opencode`, `agy`, `copilot`, `gemini`, `grok`, `zcode`. [Choose a CLI or override its settings](docs/reference.md#choose-the-agent).
+Polyship supports `agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode` and `zcode`. [Choose a CLI or override its settings](docs/reference.md#choose-the-agent).
 
 A custom `polyship-agent-NAME` runs in the task worktree with no arguments. It reads a prompt on stdin, writes the final answer to stdout and diagnostics to stderr, and exits zero on success. Forward the environment to its tools. [Adapter contract and example](docs/reference.md#connect-another-cli)
 

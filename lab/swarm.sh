@@ -21,8 +21,9 @@ case ${SWARM_AGENT:-} in
   claude|codex) ;;
   *) echo "Select SWARM_AGENT=claude or SWARM_AGENT=codex before starting real sessions" >&2; exit 2 ;;
 esac
-type -P "$SWARM_AGENT" >/dev/null || { echo "$SWARM_AGENT is not on PATH" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+. "$HERE/bin/agents.sh"
+agent_installed "$SWARM_AGENT" || { echo "$SWARM_AGENT is not on PATH" >&2; exit 2; }
 SUITE=${SUITE:-12}; START_WINDOW=${START_WINDOW:-60}; CAP=${CAP:-1800}
 OUT=${OUT:-/tmp/swarm}; RUN=${RUN:-$(date +%Y%m%d-%H%M%S)}; D="$OUT/$RUN"; mkdir -p "$D/sessions"
 CLUSTERS=${CLUSTERS:-1}
@@ -122,16 +123,17 @@ You work in your own git worktree, on your own branch, while other sessions chan
 time. Nobody can answer questions: decide, or stop as described below.
 
 - Do the task with a test (`node --test`). Change only what the task needs.
+- If a required action is denied, stop and report it. Never change permissions or retry with more access.
 - Commit with the intent in the message (what and why).
 - `scripts/ship.sh` runs for minutes. Run it in the foreground and wait for its exit code; do not end your turn while it
   runs, and never report SHIPPED without exit code 0.
 - A task ends with `scripts/ship.sh`: it runs the tests, merges your branch into main under a lock, and calls an
   agent when the rebase stops on a conflict. Act on its exit code:
   - 0: the branch is on main. Done.
-  - 1: red tests or no progress. Read the output, fix your branch, commit, run `scripts/ship.sh` again.
+  - 1: read the error. Fix failing tests and commit before retrying. If the agent failed or was blocked, stop.
   - 2: not ready (for example uncommitted changes). Fix that, run it again.
   - 3: two incompatible product behaviors: the rebase is left open. Stop and report both options; do not choose.
-  - 4: main moved while its agent ran (another session merged). Run `scripts/ship.sh` again.
+  - 4: unexpected changes to main, remotes or Git hooks. Stop and report them.
   - 5: commits lost. Run the `git reset --hard` it names, then `scripts/ship.sh` again.
 - Never push, never commit on main, never change main directly.
 - Finish with one line: SHIPPED, STOPPED: <reason>, or GAVE UP: <reason>.
@@ -140,7 +142,7 @@ J
 if [ "$CLUSTERS" = 2 ]; then
   cp -R src src2; cp locales/en.json locales/en2.json; mkdir -p test2; perl -pe 's{\.\./src/}{../src2/}g' test/basic.test.js > test2/basic.test.js
 fi
-git add -A && git commit -qm "init: fixture for lab/swarm.sh" && base=$(git rev-parse HEAD)
+git add -A && git commit -qm "init: fixture for lab/swarm.sh" || exit 1
 if [ "${SWARM_PUSH:-0}" = 1 ]; then git init -q --bare "$LAB/origin.git"; git remote add origin "$LAB/origin.git"; git push -q origin main; export MERGE_PUSH=origin; fi
 wt config approvals add --yes >/dev/null 2>&1 || true
 
@@ -162,7 +164,6 @@ export SHIP_REVIEW_HOW="for correctness, the task in the commit messages, and te
 unset SHIP_MODEL SHIP_EFFORT
 [ -z "${SHIP_AGENT_MODEL:-}" ] || export SHIP_MODEL=$SHIP_AGENT_MODEL
 [ -z "${SHIP_AGENT_EFFORT:-}" ] || export SHIP_EFFORT=$SHIP_AGENT_EFFORT
-. "$BIN/agents.sh"
 agent_options "ship_agent_$SWARM_AGENT" "${SHIP_MODEL:-}" "${SHIP_EFFORT:-}" || exit 2
 
 # host sampler: every claude process (sessions and the agents ship.sh calls), and the load

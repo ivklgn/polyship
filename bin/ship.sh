@@ -7,7 +7,7 @@
 #
 #   ship.sh                 review by an agent, the tests, merge.sh, conflict rounds
 #   SHIP_REVIEW=0 ship.sh   skip the review step (the session already reviewed)
-#   SHIP_AGENT=codex        agent for review and conflicts (default: the only supported CLI on PATH)
+#   SHIP_AGENT=NAME         agent for review and conflicts (default: the only supported CLI on PATH)
 #   SHIP_TEST="pnpm test"   the tests before the queue (default: the project's wt pre-merge hook)
 #   SHIP_ROUNDS=10          merge rounds per run (each round: merge.sh, and the agent when the rebase stops)
 #   SHIP_REVIEW_HOW="…"     how the agent reviews (default: "for correctness, the task in the commit messages, tests";

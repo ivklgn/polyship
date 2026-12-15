@@ -11,7 +11,7 @@
 #   S6  red tests before the queue: exit 1, the test log tail on stderr
 #   S7  a conflict: resolved by the agent lands; OWNER DECISION NEEDED: exit 3, rebase open; left open: exit 1
 #   S8  MERGE_PREPARE: one that fails is a merge failed without a conflict, exit 1; one that succeeds runs, then lands
-#   S9  SHIP_AGENT=codex: codex is called with the review prompt
+#   S9  built-in and external adapters receive the prompt, options and repository marker
 #   S10 every run leaves ship-result ("<exit code> <time> <branch>") and ship.log in the worktree's git dir, also when
 #       the caller pipes the output into tail and loses the exit code
 #   S11 the default gate, the target unmoved: the pre-merge hook runs once, with the target as {{ target }}; the
@@ -336,6 +336,10 @@ auto_ship
 [ "$rc" = 1 ] && grep -q "tests are red" "$LAB/out" && grep -q "review by opencode" "$LAB/out" &&
   [ "$(cat "$AUTO_CALLS")" = "run --standalone" ] && unmoved &&
   ok "S16 only OpenCode: selected without overrides" || bad "S16 OpenCode: exit $rc ($(cat "$LAB/out"))"
+"$BIN/polyship" history -C "$LAB/r.s1" --json | perl -MJSON::PP -0777 -e '
+  my $review = decode_json(<>)->[0]{review};
+  exit !($review->{agent} eq "opencode" && $review->{model} eq "" && $review->{effort} eq "");
+' && ok "S16 history records the selected CLI and no overrides" || bad "S16 review history"
 rm -f "$AUTO_CALLS"
 ln -s "$LAB/bin/codex" "$LAB/auto/codex"
 auto_ship

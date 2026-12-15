@@ -15,11 +15,8 @@ Run commands from the task worktree. Use `-C DIR` to run from another directory.
 | `polyship --version` | Show the installed version or `dev` in a source checkout. |
 
 The [installer](../install.sh) verifies the release archive against its SHA-256 checksum and links
-`~/.local/bin/polyship` to the installed version. Run it again to update. To pin a release:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | POLYSHIP_VERSION=v0.4.0 sh
-```
+`~/.local/bin/polyship` to the installed version. Run it again to update. To pin a release, set
+`POLYSHIP_VERSION=vX.Y.Z` on the installer command, using the tag you want.
 
 ## Options
 
@@ -114,10 +111,9 @@ ship: review by opencode (model CLI default, effort CLI default)
 To override the model or effort, pass `-o model=MODEL` or `-o effort=LEVEL` with a supporting
 agent. These options apply to review and conflicts. Each omitted setting stays with the CLI.
 
-**Upgrading from v0.4.0?** Bare `polyship ship` no longer prefers one vendor, sets a model or effort,
-or bypasses CLI permissions. Check the selected CLI's cost and access settings before your first run.
-For the previous model and effort choices, use `-o agent=claude -o model=sonnet -o effort=medium`
-or `-o agent=codex -o effort=medium`.
+**Upgrading from v0.4.0?** Check your CLI's model, cost and access settings before the first run.
+Polyship used to choose a reviewer, set model or effort defaults and bypass permission prompts.
+If you have multiple CLIs, add `-o agent=NAME` to the shipping command in your project instructions.
 
 ### Connect another CLI
 
@@ -234,8 +230,9 @@ polyship logs --all --follow       # live events across worktrees
 polyship history -C ../project --json
 ```
 
-**By default, only the summary survives worktree removal.** It includes branch, target, agent settings,
-commit IDs, stage times, queue wait, gate requests and outcome. The archive stays local to this clone.
+**By default, only the summary survives worktree removal.** It includes branch, target, commit IDs,
+stage times, queue wait, gate requests and outcome. For reviews it records the CLI and explicit
+overrides. Blank model and effort fields mean the CLI chose them. The archive stays local to this clone.
 The existing latest-run files described below still contain output in the worktree's Git directory.
 Read those before retrying or removing the worktree. To see the last test failure before the queue, use
 `cat "$(git rev-parse --git-dir)/ship-test.log"`. For failures during the merge, read `ship.log`.

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by polyship and ship.sh. This is the set of supported commands, not a
 # preference order. Only an explicit choice may run a custom adapter.
 builtin_agents=(agy claude codex copilot gemini grok opencode zcode)

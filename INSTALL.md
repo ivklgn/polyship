@@ -38,7 +38,9 @@ polyship --version
 polyship check
 ```
 
-Check that the installed version matches the installer output. The recovery tests use temporary repositories and can take several minutes. Wait for exit 0 and check for any `FAIL` lines. The tests intentionally kill some processes.
+Check that the installed version matches the installer output. Version 0.4.0 used different agent defaults and bypassed permission prompts. If you have that version, stop before running an agent and report the mismatch.
+
+The recovery tests use temporary repositories and can take several minutes. Wait for exit 0 and check for any `FAIL` lines. The tests intentionally kill some processes.
 
 ## 3. Configure the tests
 
