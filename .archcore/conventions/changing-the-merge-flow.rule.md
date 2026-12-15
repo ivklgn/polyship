@@ -14,7 +14,7 @@ tags:
 5. WHEN a landed change to `bin/` is meant for adopters, the maintainer MUST push the next `vMAJOR.MINOR.PATCH` tag on `main`.
 
 ## Rationale
-The `pre-merge` gate in `@.config/wt.toml` runs the deterministic checks (`lab/recover.sh`, `REPS=5 lab/lock.sh`, `lab/ship-checks.sh`, `lab/polyship-checks.sh`) only when the change goes through `bin/merge.sh`. `lab/race.sh` finds new failure shapes and does not guard against old ones, so every known shape lives as a replay in `lab/recover.sh`. Adopters run the release installed on their machine (`@bin/polyship`); a pushed tag runs `@.github/workflows/release.yml`, which repeats the checks and publishes the release that `@install.sh` installs, so a change here reaches them only through a tag on a commit that passed the gate.
+The `pre-merge` gate in `@.config/wt.toml` runs the deterministic checks (`lab/recover.sh`, `REPS=5 lab/lock.sh`, `lab/ship-checks.sh`, `lab/polyship-checks.sh`, `lab/logs.sh`) only when the change goes through `bin/merge.sh`. `lab/race.sh` finds new failure shapes and does not guard against old ones, so every known shape lives as a replay in `lab/recover.sh`. Adopters run the release installed on their machine (`@bin/polyship`); a pushed tag runs `@.github/workflows/release.yml`, which repeats the checks and publishes the release that `@install.sh` installs, so a change here reaches them only through a tag on a commit that passed the gate.
 
 ## Examples
 ### Good
@@ -34,4 +34,4 @@ git commit -am "fix(merge): …"
 ```
 
 ## Enforcement
-Clause 1: the `pre-merge` hook in `@.config/wt.toml` (runs the four checks above on every `bin/merge.sh`). Clauses 2–5: manual review.
+The `pre-merge` hook in `@.config/wt.toml` runs the checks above on every `bin/merge.sh` for clause 1. Review clauses 2–5 manually.

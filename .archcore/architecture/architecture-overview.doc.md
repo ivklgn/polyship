@@ -6,9 +6,11 @@ tags:
   - "architecture-overview"
 ---
 
-4 modules; Bash + Python; Worktrunk (`wt merge`, hooks); lab stands as the test runner.
+Polyship uses Bash and Perl with Worktrunk (`wt merge` and hooks). The lab includes Python analysis scripts.
 
-Layout: `@bin/` the product (merge.sh, ship.sh, lib.sh, and polyship, the per-machine command); `@install.sh` the one-line install and update per machine; `@.github/` the CI and the tag-driven release; `@example/` a runnable demo; `@lab/` the stands; `@measurements/` REPORT.md and the raw data per measurement day; `@.config/wt.toml` this repository's own pre-merge gate.
+The launcher `@bin/polyship` runs `@bin/ship.sh` and `@bin/merge.sh`. They share `@bin/lib.sh`. Use `@bin/agents.sh` for the CLI adapters and `@bin/logs.sh` with `@bin/logs.pl` for run history.
+
+`@install.sh` installs or updates one copy per machine. `@.github/` contains CI and the tag-driven release. `@example/` contains the runnable demo. `@lab/` holds checks and experiments, `@measurements/` holds reports and raw data, and `@.config/wt.toml` defines the pre-merge checks.
 
 | Area | Type | Covers |
 |---|---|---|
@@ -16,5 +18,6 @@ Layout: `@bin/` the product (merge.sh, ship.sh, lib.sh, and polyship, the per-ma
 | Running locally | guide | prerequisites / the gate / a race measurement / landing a change |
 | Entry points | doc | the CLI scripts of bin/ and lab/, the hook-bound and subprocess entries |
 | Configuration | doc | MERGE_* and SHIP_* names and purpose, the polyship -o arguments, the install inputs, the adopter's wt.toml hooks, lab inputs |
-| Hotspot: merge.sh | spec | the locked merge contract: lock, tip record, moves log, exit codes 0/1/2/5, recovery R1–R10 |
-| Hotspot: ship.sh | spec | the ship contract: review verdict, tests, merge rounds, fence, exit codes 0–5 |
+| Merge | spec | Locked merge, target tracking, exit codes and recovery |
+| Ship | spec | Reviewer selection, CLI settings and permissions, test runs, merge rounds and exit codes |
+| Run logs | spec | Local run history, optional transcripts and retention in `@.archcore/architecture/run-logs.spec.md` |
