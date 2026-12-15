@@ -15,7 +15,7 @@ Needs bash, perl, git ≥ 2.40 (`bin/` uses `rev-parse --path-format`, 2.31, and
 | path | what it holds |
 |---|---|
 | `bin/` | The `polyship` launcher, `ship.sh`, `merge.sh`, CLI adapters in `agents.sh`, shared functions in `lib.sh` and the run archive in `logs.sh` and `logs.pl`. Each project keeps its setup and tests in its own `.config/wt.toml`. |
-| `lab/` | Regression checks, test fixtures and measurements. The pre-merge checks use stub agents. Only `replay.sh` and `swarm.sh` are designed to call real agents. |
+| `lab/` | Regression checks, test fixtures and measurements. The pre-merge checks use stub agents. The manual experiments below can call real agents. |
 | `measurements/` | `REPORT.md` and, per measurement day, the raw data it is computed from; `lab/summary.py` reads the race files as they are (gzip included) |
 | `.config/wt.toml` | this repository's own pre-merge gate |
 
@@ -31,7 +31,31 @@ Needs bash, perl, git ≥ 2.40 (`bin/` uses `rev-parse --path-format`, 2.31, and
 | `lab/kill-stress.sh` | one SIGKILL at a random moment of ship.sh, then the recovery its messages ask for, repeated (`REPS`); counts landed, lost and stuck sessions | `REPS=300 lab/kill-stress.sh` |
 | `lab/polyship-checks.sh` | P1–P9 cover packaging, install, updates, argument validation and `config` in a temporary HOME. | `lab/polyship-checks.sh` |
 | `lab/logs.sh` | Run history and archived output across worktrees. | `lab/logs.sh` |
+| `lab/agent-integration.sh` | [Check real CLIs](#check-real-clis) with synthetic changes in temporary worktrees. | `lab/agent-integration.sh review opencode` |
 | `lab/swarm.sh` | Paid experiment with concurrent sessions. Explicitly set `SWARM_AGENT` to `claude` or `codex`. | `SWARM_AGENT=NAME lab/swarm.sh` |
 | `lab/replay.sh` | a real human-resolved conflict of any repository, replayed through `ship.sh` with a real agent, diffed against the human | `SHIP_AGENT=NAME lab/replay.sh <repo> <back-merge-sha>` |
 | `lab/merge-race.sh` | six fixed scenarios (the original acceptance stand) | `lab/merge-race.sh` |
 | `lab/merge-batch.sh` | model of a Bors-style batch queue against the serial lock | `N=8 SUITE_SLEEP=2 lab/merge-batch.sh` |
+
+### Check real CLIs
+
+Run these manually. They use your CLI profiles, can send the test project to a provider and can cost money.
+The script limits `PATH` to the named CLIs, system tools, Worktrunk, Node and ripgrep. With multiple CLIs
+the first is selected explicitly except in the three selection checks below.
+
+```sh
+lab/agent-integration.sh review opencode       # auto-select the only CLI
+lab/agent-integration.sh review claude codex   # select Claude for a valid change
+lab/agent-integration.sh fix codex             # fix a typo and commit
+lab/agent-integration.sh conflict claude       # keep both changes and continue a rebase
+lab/agent-integration.sh decision opencode     # leave incompatible choices to the owner
+
+lab/agent-integration.sh ambiguous claude codex  # no selection, stop before review
+lab/agent-integration.sh skip claude codex       # review off, clean merge
+lab/agent-integration.sh late claude codex       # review off, stop at a conflict
+```
+
+The default launcher is this checkout's `bin/polyship`. Set `POLYSHIP_BIN="$(command -v polyship)"`
+to test the installed version. The script prints a private temporary directory with the repository,
+worktree, output and history. Each ship has a 150-second timeout. A blocked fix or conflict exits
+nonzero even when `main` stayed safe. Inspect the worktree for partial edits before removing the lab.
