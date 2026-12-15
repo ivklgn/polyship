@@ -9,7 +9,7 @@ Work in order. Stop on a failed check and report the command and error. Respect 
 - Check `git status`, existing agent instructions, `.config/wt.toml`, lockfiles and CI. Preserve existing hooks and instructions. Keep unrelated changes out of the setup commit.
 - Find the target branch, the install command for a fresh worktree and the test command that must pass before a merge. Prefer the commands CI actually uses.
 - Identify which supported CLIs are on `PATH` in the shipping environment (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). Use an existing project choice. If several are present and none is specified, ask the owner which should review and resolve conflicts. If none is present, ask for a CLI or an explicit adapter. Do not install a provider or disable review on the owner's behalf.
-- Check that the selected CLI is authenticated. Use only trusted projects. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
+- Check which provider the CLI will use and whether the project allows sending code there. A CLI can use a remote model even without a login. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
 - Keep merges local unless the owner requests pushes. If new worktrees start from `origin/main`, explain that they will miss local merges until someone pushes.
 
 ## 2. Install once per machine
@@ -121,7 +121,7 @@ git log -1 --format=%s polyship-smoke-target^2
 test "$(git rev-parse polyship-smoke-target^1)" = "$start"
 ```
 
-This checks the test hook and local merge. It skips agent review and remote pushes. On failure, keep the worktree for diagnosis and see [exit codes and logs](docs/reference.md#exit-codes).
+This checks the test hook and local merge. It skips agent review and remote pushes. A successful smoke test does not establish that the CLI can edit files, commit or continue a rebase. On failure, keep the worktree for diagnosis and see [exit codes and logs](docs/reference.md#exit-codes).
 
 ## 6. Clean up and report
 

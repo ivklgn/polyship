@@ -28,12 +28,12 @@ Set up Polyship in this repo. Use our tests and keep merges local.
 Follow https://raw.githubusercontent.com/ivklgn/polyship/main/INSTALL.md
 ```
 
-**Use trusted repositories only.** Polyship runs your project hooks. The reviewer keeps its CLI permissions and sandbox. If it reports a denied action, shipping stops.
+**Use trusted repositories only.** Polyship runs your project hooks. Check which provider will receive your code. The reviewer uses its own CLI permissions and may be able to read the diff but unable to commit fixes.
 
 <details>
 <summary><strong>Set up by hand</strong> · macOS or Linux</summary>
 
-You need Bash 3.2+, Git 2.40+, Perl, Worktrunk 0.80+ and a signed-in [agent CLI](docs/reference.md#choose-the-agent).
+You need Bash 3.2+, Git 2.40+, Perl, Worktrunk 0.80+ and a configured [agent CLI](docs/reference.md#choose-the-agent).
 
 ```sh
 brew install worktrunk && wt config shell install  # if wt is missing

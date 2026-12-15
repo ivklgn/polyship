@@ -14,7 +14,7 @@ Reader: a contributor changing the scripts or the lab; the reader runs every ste
 
 ## Test
 
-Run these checks with stub agents. No CLI login is needed. The separate `@lab/swarm.sh` and `@lab/replay.sh` experiments can invoke real agents and incur charges.
+The gate uses stub agents and requires no CLI login. Run `@lab/agent-integration.sh` manually to check real clients in disposable repositories. It uses your CLI profiles. Like `@lab/swarm.sh` and `@lab/replay.sh`, it can incur provider charges.
 
 ```sh
 lab/recover.sh

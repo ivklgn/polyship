@@ -93,10 +93,17 @@ polyship ship -o agent=codex
 polyship ship -o agent=claude
 ```
 
-Install and authenticate the CLI you want. Each built-in uses its own permissions and sandbox.
-Review fixes and conflict resolution may need write access to the worktree and its Git directory.
-If the CLI fails or reports a blocked action, Polyship stops without retrying with more privileges.
-Inspect `ship.log` and `git status` before retrying. Project hooks still run through Worktrunk.
+Check the CLI's provider and model before running it on private code. A CLI can use a remote model
+without a login. Pin the reviewer in the shipping command if the tools on `PATH` vary across machines.
+
+**A successful review only proves the agent could return a verdict.** Each CLI uses its own permissions
+and sandbox. A read-only CLI can review a diff. Fixes and conflict resolution also need write access to
+the worktree and its Git directory. If a CLI stops with an error or returns a blocked verdict, Polyship
+stops without changing permissions. A CLI can reject an individual tool call and still return
+`REVIEW OK`. Keep required checks in the Worktrunk `[pre-merge]` hook.
+
+After a refusal, inspect `git status` and `git diff` before retrying. An agent may have edited files
+without staging or committing them. If a rebase is open, finish it or abort it before shipping again.
 
 ### What a ship costs
 
