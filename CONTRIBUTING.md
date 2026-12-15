@@ -30,6 +30,6 @@ Needs bash, perl, git ≥ 2.40 (`bin/` uses `rev-parse --path-format`, 2.31, and
 | `lab/ship-checks.sh` | ship.sh's own decisions with a stub agent (S1-S9): refusals, review verdicts, the fence (exit 4), red tests, conflict rounds (exit 3), codex; a regression guard | `lab/ship-checks.sh` |
 | `lab/kill-stress.sh` | one SIGKILL at a random moment of ship.sh, then the recovery its messages ask for, repeated (`REPS`); counts landed, lost and stuck sessions | `REPS=300 lab/kill-stress.sh` |
 | `lab/polyship-checks.sh` | bin/polyship and install.sh in a throwaway HOME (P1-P8): the release archive, install with its checksum, the version directory, arguments only, refusals, `config`; a regression guard | `lab/polyship-checks.sh` |
-| `lab/replay.sh` | a real human-resolved conflict of any repository, replayed through `ship.sh` with a real agent, diffed against the human | `lab/replay.sh <repo> <back-merge-sha>` |
+| `lab/replay.sh` | a real human-resolved conflict of any repository, replayed through `ship.sh` with a real agent, diffed against the human | `SHIP_AGENT=NAME lab/replay.sh <repo> <back-merge-sha>` |
 | `lab/merge-race.sh` | six fixed scenarios (the original acceptance stand) | `lab/merge-race.sh` |
 | `lab/merge-batch.sh` | model of a Bors-style batch queue against the serial lock | `N=8 SUITE_SLEEP=2 lab/merge-batch.sh` |

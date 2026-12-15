@@ -3,19 +3,17 @@
 # agent called only where judgment is needed. Exit 0 means the branch is on the target branch (lib.sh);
 # anything else names what stopped it: 1 red tests or no progress, 2 not ready to ship, 3 the owner must
 # choose between two behaviors, 4 the target, the remotes or the hooks changed during an agent run other than by
-# merge.sh, 5 commits lost (merge.sh). The same
-# command from Claude Code, Codex and bb.
+# merge.sh, 5 commits lost (merge.sh).
 #
 #   ship.sh                 review by an agent, the tests, merge.sh, conflict rounds
 #   SHIP_REVIEW=0 ship.sh   skip the review step (the session already reviewed)
-#   SHIP_AGENT=codex        agent for review and conflicts (default: claude, else codex)
+#   SHIP_AGENT=codex        agent for review and conflicts (default: the only supported CLI on PATH)
 #   SHIP_TEST="pnpm test"   the tests before the queue (default: the project's wt pre-merge hook)
 #   SHIP_ROUNDS=10          merge rounds per run (each round: merge.sh, and the agent when the rebase stops)
 #   SHIP_REVIEW_HOW="…"     how the agent reviews (default: "for correctness, the task in the commit messages, tests";
 #                           e.g. "with /my-review-skill")
-#   SHIP_MODEL=opus         the model of every agent step (default: sonnet for claude, the CLI's own for the others)
-#   SHIP_EFFORT=high        the reasoning effort of every agent step (default: medium for claude and codex, the CLI's
-#                           own for the others); claude --effort, codex model_reasoning_effort, an adapter reads SHIP_EFFORT
+#   SHIP_MODEL=...          optional model override, otherwise the CLI selects it
+#   SHIP_EFFORT=...         optional effort override for a supporting adapter
 #
 # Commits are the session's job: the message must carry the intent, and only the
 # session knows it. A dirty tree stops here.
@@ -84,7 +82,7 @@ if [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; then
   fi
 fi
 branch=$(git rev-parse --abbrev-ref HEAD)
-[ "$branch" != "$target" ] && [ "$branch" != HEAD ] || { echo "ship: on $branch; work in a worktree on a branch (Codex: git switch -c <name>)" >&2; exit 2; }
+[ "$branch" != "$target" ] && [ "$branch" != HEAD ] || { echo "ship: on $branch; work in a worktree on a branch (git switch -c <name>)" >&2; exit 2; }
 # lost commits first: after a kill the lost commit's files can be left in the tree, and "uncommitted changes" would hide
 # that the commit is gone (R1d); "already on the target" stays after the check, so uncommitted work never reads as shipped
 l=0; landed || l=$?
@@ -102,27 +100,23 @@ if [ $l = 0 ]; then
   echo "ship: $branch is already on $target"; exit 0
 fi
 
-AGENT=${SHIP_AGENT:-$(command -v claude >/dev/null && echo claude || echo codex)}
-adapter=$(resolve_agent "$AGENT") || { echo "ship: unknown SHIP_AGENT=$AGENT (install polyship-agent-NAME or give an absolute adapter path)" >&2; exit 2; }
-# The model and effort go to a built-in CLI as its own flags; an external adapter reads SHIP_MODEL and SHIP_EFFORT.
-# A built-in with no effort flag refuses here, before any agent ran, not after a review it could not shape.
-# Unset, claude and codex get a mid-priced default rather than the CLI's own: a CLI set up for interactive work can default
-# to its strongest model at its highest effort, and the review then runs that way on every ship (an adopter, 2026-12-09:
-# Opus at xhigh, 9-14 min a review). An explicit value always wins; an external adapter keeps its own defaults.
-model=${SHIP_MODEL:-}; effort=${SHIP_EFFORT:-}
-case "$adapter" in
-  ship_agent_claude) model=${model:-sonnet}; effort=${effort:-medium} ;;
-  ship_agent_codex) effort=${effort:-medium} ;;
-esac
-args=()
-case "$adapter" in ship_agent_*) [ -z "$model" ] || args=(--model "$model") ;; esac
-if [ -n "$effort" ]; then
+# A clean ship with review off never needs an agent. Resolve once, at first use.
+AGENT=${SHIP_AGENT:-}
+adapter=
+model=${SHIP_MODEL:-}
+effort=${SHIP_EFFORT:-}
+prepare_agent() {
+  [ -z "$adapter" ] || return 0
+  if [ -z "$AGENT" ]; then AGENT=$(detect_agent) || return 2; fi
+  adapter=$(resolve_agent "$AGENT") || {
+    echo "ship: unknown SHIP_AGENT=$AGENT (install polyship-agent-NAME or give an absolute adapter path)" >&2
+    return 2
+  }
   case "$adapter" in
-    ship_agent_claude) args+=(--effort "$effort") ;;
-    ship_agent_codex) args+=(-c "model_reasoning_effort=\"$effort\"") ;;
-    ship_agent_*) echo "ship: SHIP_AGENT=$AGENT takes no effort setting; drop SHIP_EFFORT or wrap the CLI in a polyship-agent-NAME adapter" >&2; exit 2 ;;
+    ship_agent_*) agent_installed "$AGENT" || { echo "ship: $AGENT is not on PATH. Check -o agent=NAME." >&2; return 2; } ;;
   esac
-fi
+  agent_options "$adapter" "$model" "$effort"
+}
 # the agent's marker names this repository only: its children (a test suite, the lab's stands) still merge elsewhere (R8d)
 agent_run=$(git rev-parse --path-format=absolute --git-common-dir)
 logs=$(git rev-parse --git-dir) # per worktree; the logs stay for diagnosis (ship-review.log, ship-test.log, ship-conflict.log)
@@ -133,7 +127,7 @@ agent() { # <prompt> <stdout log>
     ship-conflict.log) stage_output "$2" "conflict-$round.log" ;;
   esac
   before=$(fence)
-  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${args[@]+"${args[@]}"} | tee "$stage_file" | tail -20 || rc=$?
+  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${agent_args[@]+"${agent_args[@]}"} | tee "$stage_file" | tail -20 || rc=$?
   latest_output "$2"
   guard
   if [ "$rc" != 0 ]; then
@@ -141,8 +135,7 @@ agent() { # <prompt> <stdout log>
     exit 1
   fi
 }
-# The agent runs without an allow-list, so the prompt is not the only fence: whatever it read in the diff, it must not
-# have moved the target, added a remote or planted a git hook. Checked after every agent step, before anything merges.
+# Check the target, remotes and hooks after every agent step, regardless of the CLI permissions.
 hooks=$(git rev-parse --git-common-dir)/hooks
 fence() { echo "$(git rev-parse "$target") $(git remote -v | tr '\n\t' '  ') $(git config --get core.hooksPath) $(ls -A "$hooks" 2>/dev/null | tr '\n' ' ') $(cat "$hooks"/* 2>/dev/null | shasum)"; }
 # Another session's merge moving the target is not the agent: it goes through when the remotes and hooks are the same and
@@ -166,9 +159,10 @@ guard() {
 verdict() { awk '{ sub(/\r$/, "") } /[^[:space:]]/ { last=$0 } END { print last }' "$stage_file"; }
 
 if [ "${SHIP_REVIEW:-1}" != 0 ]; then
+  prepare_agent || exit 2
   echo "ship: review by $AGENT (model ${model:-CLI default}, effort ${effort:-CLI default})"; stage review
   how=${SHIP_REVIEW_HOW:-for correctness, the task in the commit messages, tests}
-  agent "Review the changes of this branch against $target (git diff $target...HEAD) $how. Nobody can answer questions: do not ask any. Fix every blocker and major finding in place and commit the fixes with a message that names the finding. If a finding cannot be fixed here or needs the owner's product decision, do not fix it. Do not merge, do not touch $target, do not run ship.sh, do not add remotes or git hooks. Your last line is exactly REVIEW OK, or REVIEW BLOCKED: <reason> when a blocker or major finding is left." ship-review.log
+  agent "Review the changes of this branch against $target (git diff $target...HEAD) $how. Nobody can answer questions: do not ask any. Fix every blocker and major finding in place and commit the fixes with a message that names the finding. If a finding cannot be fixed here or needs the owner's product decision, do not fix it. Do not merge, do not touch $target, do not run ship.sh, do not add remotes or git hooks. If permissions prevent inspection or a required fix, stop and end with REVIEW BLOCKED: <reason>. Your last line is exactly REVIEW OK, or REVIEW BLOCKED: <reason> when a blocker or major finding is left." ship-review.log
   v=$(verdict)
   case "$v" in
     "REVIEW OK") ;;
@@ -215,11 +209,15 @@ for round in $(seq 1 "${SHIP_ROUNDS:-10}"); do
   [ $m = 0 ] && break
   [ $m = 5 ] && exit 5
   if [ -d "$(git rev-parse --git-dir)/rebase-merge" ]; then
+    prepare_agent || { echo "ship: rebase left open. Resolve it manually or abort it before retrying with -o agent=NAME." >&2; exit 2; }
     echo "ship: rebase stopped on a conflict; asking $AGENT"; ev ship-conflict; stage conflict "$m"
-    agent "A rebase onto $target stopped on a conflict in this worktree (git status). Read both sides and the commit messages (git log $target -5, git log REBASE_HEAD -1): they carry the intent. If both intents can hold, resolve, git add, GIT_EDITOR=true git rebase --continue. If this commit's intent is already on $target (another session did the same thing, in other code), run git rev-parse REBASE_HEAD >> $dropped, then git rebase --skip. If the two sides want incompatible product behaviors, do NOT choose: leave the rebase open, commit nothing, and make your last line exactly: OWNER DECISION NEEDED: <option A> vs <option B>." ship-conflict.log
+    agent "A rebase onto $target stopped on a conflict in this worktree (git status). Read both sides and the commit messages (git log $target -5, git log REBASE_HEAD -1): they carry the intent. If both intents can hold, resolve, git add, GIT_EDITOR=true git rebase --continue. If this commit's intent is already on $target (another session did the same thing, in other code), run git rev-parse REBASE_HEAD >> $dropped, then git rebase --skip. If permissions prevent a required step, stop and end with CONFLICT BLOCKED: <reason>. If the two sides want incompatible product behaviors, do NOT choose: leave the rebase open, commit nothing, and make your last line exactly: OWNER DECISION NEEDED: <option A> vs <option B>." ship-conflict.log
     # A product conflict stays open for the owner, with the conflict visible in the worktree.
     v=$(verdict)
-    case "$v" in "OWNER DECISION NEEDED"*) echo "ship: $v (the rebase is left open in this worktree)" >&2; exit 3 ;; esac
+    case "$v" in
+      "CONFLICT BLOCKED"*) echo "ship: $v (check git status and $logs/ship-conflict.log)" >&2; exit 1 ;;
+      "OWNER DECISION NEEDED"*) echo "ship: $v (the rebase is left open in this worktree)" >&2; exit 3 ;;
+    esac
     [ -d "$(git rev-parse --git-dir)/rebase-merge" ] && { echo "ship: rebase still open after the agent; finish it by hand" >&2; exit 1; }
   else
     [ $m = 2 ] && { echo "ship: merge.sh refused (see above); not a test failure" >&2; exit 2; }   # e.g. MERGE_PUSH and an owner's local commit

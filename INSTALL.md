@@ -8,7 +8,8 @@ Work in order. Stop on a failed check and report the command and error. Respect 
 
 - Check `git status`, existing agent instructions, `.config/wt.toml`, lockfiles and CI. Preserve existing hooks and instructions. Keep unrelated changes out of the setup commit.
 - Find the target branch, the install command for a fresh worktree and the test command that must pass before a merge. Prefer the commands CI actually uses.
-- Check which agent CLI is installed and authenticated. Use only trusted repositories. The built-in Claude Code and Codex adapters bypass permission prompts and Codex runs without its sandbox.
+- Identify which supported CLIs are on `PATH` in the shipping environment (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). Use an existing project choice. If several are present and none is specified, ask the owner which should review and resolve conflicts. If none is present, ask for a CLI or an explicit adapter. Do not install a provider or disable review on the owner's behalf.
+- Check that the selected CLI is authenticated. Use only trusted projects. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
 - Keep merges local unless the owner requests pushes. If new worktrees start from `origin/main`, explain that they will miss local merges until someone pushes.
 
 ## 2. Install once per machine
@@ -81,11 +82,11 @@ Use the exact command agents should run. Options go on the command line, with no
 | --- | --- |
 | The target differs from Worktrunk's default or it cannot infer one | `-o target=develop` (use the actual branch) |
 | The owner wants direct pushes | `-o push=origin` and update the local-only instruction |
-| The project uses Codex for review and conflicts | `-o agent=codex` |
+| More than one supported CLI is installed, or the project specifies a reviewer | `-o agent=NAME` (use the selected name) |
 | The project has a review checklist | `-o review_how='against docs/review-checklist.md'` |
 | Another stage already reviewed the branch | `-o review=off` (conflict resolution can still call the agent) |
 
-Default reviewer: `claude` if available (Sonnet, medium effort), otherwise `codex` (CLI model, medium effort). Reviews and conflicts use the selected CLI's billing. Run `polyship config` with the same options and check that each override shows `flag`.
+If exactly one supported CLI is installed, `polyship ship` can select it automatically. Leave model and effort to the CLI unless the owner requests overrides. Its settings determine cost. Run `polyship config` with the same options and check that each override shows `flag`. This prints settings without starting the agent or verifying access.
 
 Commit only the hooks and instructions. Verify the commit and a clean working tree before creating the test worktree.
 
@@ -134,4 +135,4 @@ git branch --list 'polyship-smoke*'
 test "$(git rev-parse HEAD)" = "$start"
 ```
 
-Verify both temporary branches are gone and the original branch has not moved. Report the files and setup commit, inferred commands, CLI version, reviewer and model, exact ship command, push behavior, and results of `polyship check` and the smoke test.
+Verify both temporary branches are gone and the original branch has not moved. Report the files and setup commit, inferred commands, CLI version, reviewer and any explicit overrides, exact ship command, push behavior, and results of `polyship check` and the smoke test.

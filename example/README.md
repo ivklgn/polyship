@@ -21,7 +21,7 @@ app/
 test = "sh test.sh"
 ```
 
-**[AGENTS.md](app/AGENTS.md)** tells a coding agent to commit first, run `polyship ship` and wait for exit 0. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists.
+**[AGENTS.md](app/AGENTS.md)** tells a coding agent to commit first, run `polyship ship` and wait for exit 0. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists. With multiple CLIs on your machine, [choose the reviewer](../docs/reference.md#choose-the-agent) in that command.
 
 The CLI lives on the machine. There is no `polyship/` directory, copied merge script or CI workflow in the app. Logs and locks stay in Git's metadata. By default nothing is pushed.
 

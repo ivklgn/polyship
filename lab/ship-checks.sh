@@ -20,8 +20,9 @@
 #       moved while the gate ran, the rebase before the tests conflicted
 #   S13 the post-merge hook runs once, in the target's checkout, when the pre-merge hook is skipped
 #   S14 every run says where its time went, and merge.sh how long it waited for the lock
-#   S15 model and effort: unset, claude gets sonnet at medium and codex effort medium; set, claude gets --model --effort, codex -c model_reasoning_effort, an external adapter
-#       SHIP_EFFORT; a built-in with no effort flag refuses with exit 2 before any agent runs
+#   S15 each CLI keeps its own settings unless requested, unsupported overrides stop before the agent runs
+#   S16 auto-select the only installed CLI, never fall back or choose between multiple CLIs
+#   S17 an agent denied access stops the run without a retry or a merge
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
@@ -56,7 +57,7 @@ repo() { # fresh repo on main with one shared file, and a worktree s1 with one c
 }
 ship() { # <dir> [env…]: ship.sh there, review on, tests green; rc in rc, output in $LAB/out
   local d=$1; shift
-  rc=0; (cd "$d" && env SHIP_TEST=true "$@" "$BIN/ship.sh" > "$LAB/out" 2>&1) || rc=$?
+  rc=0; (cd "$d" && env SHIP_AGENT=claude SHIP_TEST=true "$@" "$BIN/ship.sh" > "$LAB/out" 2>&1) || rc=$?
 }
 landed() { git -C "$LAB/r" cat-file -e "main:$1" 2>/dev/null; }
 unmoved() { [ "$(git -C "$LAB/r" rev-parse main)" = "$main0" ]; }
@@ -148,6 +149,14 @@ for a in opencode agy copilot gemini grok zcode; do
 #!/usr/bin/env bash
 name=${0##*/}
 printf '%s\n' "$@" > "$LAB/args"
+case "$name" in
+  opencode) [ "$*" = "run --standalone --model provider/model" ] || exit 14 ;;
+  agy) [ "$#" = 4 ] && [ "$1 $2 $3" = "--model provider/model --print" ] || exit 14 ;;
+  copilot) [ "$#" = 5 ] && [ "$1 $2 $3 $4" = "--silent --model provider/model -p" ] || exit 14 ;;
+  gemini) [ "$#" = 6 ] && [ "$1 $2 $3 $4 $5" = "--output-format text --model provider/model -p" ] || exit 14 ;;
+  grok) [ "$#" = 6 ] && [ "$1 $2 $3 $4 $5" = "--output-format plain --model provider/model --single" ] || exit 14 ;;
+  zcode) [ "$#" = 6 ] && [ "$1 $2 $3 $4 $5" = "--cwd $PWD --output-format text --prompt" ] || exit 14 ;;
+esac
 if [ "$name" = opencode ]; then prompt=$(cat); else prompt=${!#}; fi
 [[ "$prompt" == "Review the changes"* ]] || exit 11
 [ "$SHIP_AGENT_RUN" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 12
@@ -211,7 +220,7 @@ hooks() { # the repo with a pre-merge hook that logs the target it was given and
 }
 gate() { # <dir> [env…]: ship.sh there with the default gate, no review
   local d=$1; shift
-  rc=0; (cd "$d" && env SHIP_REVIEW=0 "$@" "$BIN/ship.sh" > "$LAB/out" 2>&1) || rc=$?
+  rc=0; (cd "$d" && env SHIP_AGENT=claude SHIP_REVIEW=0 "$@" "$BIN/ship.sh" > "$LAB/out" 2>&1) || rc=$?
 }
 pre() { tr '\n' ' ' < "$LAB/pre" 2>/dev/null; }
 post() { local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$LAB/post" ] && break; sleep 0.25; done; sleep 0.5; tr '\n' ' ' < "$LAB/post" 2>/dev/null; } # a background hook
@@ -265,25 +274,25 @@ ship "$LAB/r.s1" SHIP_REVIEW=0
 
 # --- S15 ---------------------------------------------------------------------------------------------
 repo
-rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o model=sonnet -o effort=medium -o test=true > "$LAB/out" 2>&1 || rc=$?
-[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model sonnet --effort medium' "$LAB/calls" &&
-  ok "S15 claude: --model sonnet --effort medium" || bad "S15 claude: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=claude -o model=custom -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p --model custom' "$LAB/calls" &&
+  ok "S15 model alone does not set effort" || bad "S15 claude: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=codex -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
-[ $rc = 0 ] && grep -qx 'codex exec --dangerously-bypass-approvals-and-sandbox -c model_reasoning_effort="low" -' "$LAB/calls" &&
+[ $rc = 0 ] && grep -qx 'codex exec -c model_reasoning_effort="low" -' "$LAB/calls" &&
   ok "S15 codex: -c model_reasoning_effort=\"low\"" || bad "S15 codex: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
-rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o test=true > "$LAB/out" 2>&1 || rc=$?
-[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model sonnet --effort medium' "$LAB/calls" &&
-  grep -q '^ship: review by claude (model sonnet, effort medium)$' "$LAB/out" &&
-  ok "S15 claude with nothing set: sonnet at medium, named in the log" || bad "S15 claude default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=claude -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p' "$LAB/calls" &&
+  grep -q '^ship: review by claude (model CLI default, effort CLI default)$' "$LAB/out" &&
+  ok "S15 claude keeps its own settings, reported in the log" || bad "S15 claude default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=codex -o test=true > "$LAB/out" 2>&1 || rc=$?
-[ $rc = 0 ] && grep -qx 'codex exec --dangerously-bypass-approvals-and-sandbox -c model_reasoning_effort="medium" -' "$LAB/calls" &&
-  ok "S15 codex with nothing set: effort medium, its own model" || bad "S15 codex default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
+[ $rc = 0 ] && grep -qx 'codex exec -' "$LAB/calls" &&
+  ok "S15 codex keeps its own settings" || bad "S15 codex default: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
-rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o model=opus -o effort=xhigh -o test=true > "$LAB/out" 2>&1 || rc=$?
-[ $rc = 0 ] && grep -qx 'claude -p --permission-mode bypassPermissions --model opus --effort xhigh' "$LAB/calls" &&
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=claude -o model=custom -o effort=xhigh -o test=true > "$LAB/out" 2>&1 || rc=$?
+[ $rc = 0 ] && grep -qx 'claude -p --model custom --effort xhigh' "$LAB/calls" &&
   ok "S15 an explicit model and effort win over the default" || bad "S15 explicit: exit $rc ($(cat "$LAB/calls" 2>/dev/null))"
 repo
 rm -f "$LAB/args"; rc=0; LAB="$LAB" "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=gemini -o effort=low -o test=true > "$LAB/out" 2>&1 || rc=$?
@@ -297,5 +306,62 @@ STUB
 chmod +x "$LAB/eff"
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o "agent=$LAB/eff" -o effort=high -o test=true > "$LAB/out" 2>&1 || rc=$?
 [ $rc = 0 ] && landed s1.txt && ok "S15 an external adapter reads SHIP_EFFORT" || bad "S15 external: exit $rc ($(tail -2 "$LAB/out"))"
+
+# S16: a closed PATH, so a developer's installed CLIs cannot change the tests or handle a prompt.
+mkdir "$LAB/auto"
+for tool in bash cat git perl dirname sed awk head grep tee date ls shasum tr sh tail rm cut; do
+  ln -s "$(command -v "$tool")" "$LAB/auto/$tool"
+done
+auto_ship() {
+  rc=0
+  PATH="$LAB/auto" "$BIN/polyship" ship -C "$LAB/r.s1" -o target=main -o test=false "$@" > "$LAB/out" 2>&1 || rc=$?
+}
+repo
+touch "$LAB/auto/claude"
+auto_ship
+[ "$rc" = 2 ] && unmoved && grep -q "no supported agent CLI" "$LAB/out" &&
+  ok "S16 no executable: exit 2, no guess" || bad "S16 no agent: exit $rc ($(cat "$LAB/out"))"
+auto_ship -o review=off
+[ "$rc" = 1 ] && grep -q "tests are red" "$LAB/out" && unmoved &&
+  ok "S16 no review or conflict: tests run without a CLI" || bad "S16 no review: exit $rc ($(cat "$LAB/out"))"
+cat > "$LAB/auto/opencode" <<'STUB'
+#!/bin/sh
+cat >/dev/null
+echo "$*" >> "$AUTO_CALLS"
+echo "REVIEW OK"
+STUB
+chmod +x "$LAB/auto/opencode"
+export AUTO_CALLS="$LAB/auto.calls"
+auto_ship
+[ "$rc" = 1 ] && grep -q "tests are red" "$LAB/out" && grep -q "review by opencode" "$LAB/out" &&
+  [ "$(cat "$AUTO_CALLS")" = "run --standalone" ] && unmoved &&
+  ok "S16 only OpenCode: selected without overrides" || bad "S16 OpenCode: exit $rc ($(cat "$LAB/out"))"
+rm -f "$AUTO_CALLS"
+ln -s "$LAB/bin/codex" "$LAB/auto/codex"
+auto_ship
+[ "$rc" = 2 ] && grep -q 'codex.*opencode.*-o agent=' "$LAB/out" && [ ! -f "$AUTO_CALLS" ] && [ "$(calls)" = 0 ] && unmoved &&
+  ok "S16 multiple CLIs: list choices, call none" || bad "S16 ambiguous: exit $rc ($(cat "$LAB/out"))"
+auto_ship -o agent=claude
+[ "$rc" = 2 ] && grep -q 'claude is not on PATH' "$LAB/out" && [ ! -f "$AUTO_CALLS" ] && [ "$(calls)" = 0 ] &&
+  ok "S16 missing explicit CLI: no fallback" || bad "S16 missing: exit $rc ($(cat "$LAB/out"))"
+conflict
+rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o review=off > "$LAB/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] && unmoved && open && [ "$(calls)" = 0 ] && grep -q 'rebase left open' "$LAB/out" &&
+  ok "S16 conflict requires a selection even with review off" || bad "S16 conflict: exit $rc ($(tail -4 "$LAB/out"))"
+
+# S17: failed commands and explicit refusals are terminal, regardless of their stdout.
+repo
+ship "$LAB/r.s1" STUB_REVIEW='echo "permission denied" >&2; echo REVIEW OK; exit 13'
+[ "$rc" = 1 ] && unmoved && [ "$(calls)" = 1 ] && grep -q "permission denied" "$LAB/out" &&
+  ok "S17 denied review: one attempt, target unmoved" || bad "S17 denied review: exit $rc"
+conflict
+ship "$LAB/r.s1" SHIP_REVIEW=0 STUB_CONFLICT='echo "CONFLICT BLOCKED: permission denied"'
+[ "$rc" = 1 ] && unmoved && open && [ "$(calls)" = 1 ] && grep -q "CONFLICT BLOCKED" "$LAB/out" &&
+  ok "S17 denied conflict: rebase stays open" || bad "S17 denied conflict: exit $rc"
+conflict
+ship "$LAB/r.s1" SHIP_AGENT=codex SHIP_MODEL='team-model' SHIP_EFFORT=low
+[ "$rc" = 0 ] && [ "$(calls)" = 2 ] &&
+  [ "$(grep -cxF 'codex exec --model team-model -c model_reasoning_effort="low" -' "$LAB/calls")" = 2 ] &&
+  ok "S17 review and conflict use the same explicit options" || bad "S17 repeated options: exit $rc ($(tail -3 "$LAB/out"))"
 
 exit $status

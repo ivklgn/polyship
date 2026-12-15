@@ -18,9 +18,9 @@ Source: the key table in `@docs/reference.md` (Options), `@bin/polyship`, `@inst
 
 ## Ship (bin/ship.sh)
 - SHIP_TEST — the test command before the queue; default `wt hook pre-merge --yes --target=<target>`. Set to another command, the hook also runs under the lock
-- SHIP_AGENT — the built-in name, adapter name on PATH (`polyship-agent-NAME`), or absolute adapter path for review and conflicts.
-- SHIP_MODEL — optional model ID passed to that adapter; unset, `claude` gets `sonnet`, the others their CLI's default
-- SHIP_EFFORT — optional reasoning effort of every agent run: `claude --effort`, codex `model_reasoning_effort`, read by an external adapter; other built-ins refuse it; unset, `claude` and `codex` get `medium`
+- SHIP_AGENT — explicitly selected built-in CLI, installed `polyship-agent-NAME` or absolute adapter path. Without it @bin/agents.sh looks for one executable built-in when a review or conflict needs an agent. Zero or multiple matches require an explicit choice.
+- SHIP_MODEL — explicit model ID for review and conflict resolution. Omit to use the CLI settings. ZCode only supports its own model configuration.
+- SHIP_EFFORT — explicit reasoning effort for `claude --effort`, Codex `model_reasoning_effort` or an external adapter. All CLIs keep their own effort when unset.
 - SHIP_REVIEW — `0` skips the review step
 - SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; a review skill can be named here
 - SHIP_ROUNDS — merge rounds per ship.sh run; default 10
@@ -41,4 +41,4 @@ Source: the key table in `@docs/reference.md` (Options), `@bin/polyship`, `@inst
 - `[post-merge]` — run after the merge in the target's checkout, by `wt merge` or, after a skipped gate, by merge.sh
 
 ## Lab inputs
-- RUNS, N, MODE, SEED, OUT, FILES, EDITS, LINES, P_DEP, P_DUP, DEP_POLICY, DEP_WAIT (`@lab/race.sh`); PUSH (`@lab/race.sh`); SUITE, START_WINDOW, CAP, CLUSTERS, BIN, SHIP_AGENT_MODEL, SHIP_AGENT_EFFORT, SWARM_AGENT, SWARM_REVIEW, SWARM_PUSH (`@lab/swarm.sh`); REPS, LAB (`@lab/suite-time.sh`); REPS, W, MERGE_SH (`@lab/lock.sh`); BIN (`@lab/recover.sh`); N, SUITE_SLEEP, BAD (`@lab/merge-batch.sh`); HOME, POLYSHIP_BASE_URL (`@lab/polyship-checks.sh`, both set to throwaway paths)
+- RUNS, N, MODE, SEED, OUT, FILES, EDITS, LINES, P_DEP, P_DUP, DEP_POLICY, DEP_WAIT (`@lab/race.sh`); PUSH (`@lab/race.sh`); SUITE, START_WINDOW, CAP, CLUSTERS, BIN, SHIP_AGENT_MODEL, SHIP_AGENT_EFFORT, SWARM_AGENT, SWARM_REVIEW, SWARM_PUSH (`@lab/swarm.sh`); REPS, LAB (`@lab/suite-time.sh`); REPS, W, MERGE_SH (`@lab/lock.sh`); BIN (`@lab/recover.sh`); N, SUITE_SLEEP, BAD (`@lab/merge-batch.sh`); HOME, POLYSHIP_BASE_URL (`@lab/polyship-checks.sh`, both set to throwaway paths) `@lab/swarm.sh` requires an explicit `SWARM_AGENT` (claude or codex) before launching real sessions.

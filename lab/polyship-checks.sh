@@ -68,23 +68,23 @@ out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 "$P" ship -o push=origin -o revie
 # here-strings: under pipefail a printf into grep -q fails when grep exits before printf is done (SIGPIPE)
 grep -qx MERGE_PUSH=origin <<< "$out" && grep -qx 'SHIP_REVIEW_HOW=with /x y' <<< "$out" && grep -qx SHIP_ROUNDS=4 <<< "$out" && grep -qx SHIP_EFFORT=medium <<< "$out" &&
   ok "P5 -o push, review_how, rounds, effort reach ship.sh" || bad "P5 flags: $out"
-out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other SHIP_MODEL=ambient SHIP_EFFORT=ambient MERGE_PREPARE='touch x' MERGE_TESTED=abc "$P" ship 2>&1; MERGE_TESTED=abc "$P" merge -C "$A" 2>&1)
+out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other set_SHIP_AGENT=claude set_SHIP_EFFORT=hidden SHIP_MODEL=ambient SHIP_EFFORT=ambient MERGE_PREPARE='touch x' MERGE_TESTED=abc "$P" ship 2>&1; MERGE_TESTED=abc "$P" merge -C "$A" 2>&1)
 ! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^SHIP_AGENT=\|^SHIP_MODEL=\|^SHIP_EFFORT=\|^MERGE_PREPARE=\|^MERGE_TESTED=' && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
 out=$(cd "$A" && "$P" ship -o review=off 2>&1); printf '%s\n' "$out" | grep -qx SHIP_REVIEW=0 && ok "P5 review=off: SHIP_REVIEW=0" || bad "P5 review: $out"
 
 # --- P6 ----------------------------------------------------------------------------------------------
 p6=ok
-for a in "ship -o bogus=1" "ship -o logs=all" "logs --stage garbage" "ship -o push" "ship -o review=maybe" "ship -o rounds=0" "ship -o agent=gpt" "frobnicate" "ship extra" "ship -C $LAB/missing"; do
+for a in "ship -o bogus=1" "ship -o logs=all" "logs --stage garbage" "ship -o push" "ship -o review=maybe" "ship -o rounds=0" "ship -o agent=gpt" "config -o agent=opencode -o effort=high" "config -o agent=zcode -o model=custom" "frobnicate" "ship extra" "ship -C $LAB/missing"; do
   rc=0; (cd "$A" && "$P" $a) >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || p6="$a: exit $rc"
 done
 mkdir "$LAB/plain"; rc=0; (cd "$LAB/plain" && "$P" ship) >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || p6="outside a worktree: exit $rc"
 [ "$p6" = ok ] && ok "P6 refusals exit 2: unknown key, no '=', bad on/off, number, agent, command, argument, -C, no worktree" || bad "P6 $p6"
 
 # --- P7 ----------------------------------------------------------------------------------------------
-out=$("$P" config -o review=off -o push=origin -o agent=opencode -o model=provider/model -o effort=medium)
+out=$("$P" config -o review=off -o push=origin -o agent=codex -o model=provider/model -o effort=medium)
 [ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 12 ] && grep -qxF "$(printf 'CONFIG\tlogs\tsummary\tdefault')" <<< "$out" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tpush\torigin\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\trounds\t\tdefault')" &&
-  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tagent\topencode\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tmodel\tprovider/model\tflag')" &&
+  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tagent\tcodex\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tmodel\tprovider/model\tflag')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\teffort\tmedium\tflag')" &&
   ok "P7 config: 12 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
 

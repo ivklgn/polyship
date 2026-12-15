@@ -10,7 +10,7 @@ Run commands from the task worktree. Use `-C DIR` to run from another directory.
 | `polyship merge [-C DIR] [-o KEY=VALUE]... [FLAGS]` | Only the locked merge. Extra flags go to `wt merge`. No review or conflict agent. |
 | `polyship history [-C DIR] [--json]` | List archived runs across worktrees. |
 | `polyship logs [-C DIR] [ID] [--stage NAME] [--path]` | Read a run, follow output with `--follow`, or get the path. |
-| `polyship config [-o KEY=VALUE]...` | Show each setting and its source. A blank default means the script picks the value at runtime. |
+| `polyship config [-o KEY=VALUE]...` | Show each setting and its source. A blank default means no override. This command does not run or authenticate the CLI. |
 | `polyship check` | Run the recovery tests in temporary repositories. |
 | `polyship --version` | Show the installed version or `dev` in a source checkout. |
 
@@ -32,9 +32,9 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 | `push` | none | Fetch the target and push the merge to this remote. |
 | `review` | `on` | `off` skips the review step. |
 | `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
-| `agent` | `claude`, else `codex` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
-| `model` | `sonnet` for `claude`, else CLI default | Model passed to the selected adapter. |
-| `effort` | `medium` for `claude` and `codex`, else CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
+| `agent` | Only supported CLI on `PATH` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
+| `model` | CLI default | Override the model for review and conflicts. ZCode uses its own settings. |
+| `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | Run a command under the lock before the merge. |
 | `rounds` | `10` | Merge rounds per run. |
@@ -82,32 +82,42 @@ polyship ship -o test='npm run test:unit'
 dependencies for the first test run. If a worktree skips `post-start`, put any required setup
 in `[pre-merge]` before the tests.
 
-### What a ship costs
-
-A new branch normally costs one agent review, plus one agent call per rebase conflict.
-A custom review skill can launch additional agents. Billing depends on your CLI and model.
-The first review line shows what Polyship selected:
-
-```text
-ship: review by claude (model sonnet, effort medium)
-```
-
-To override the defaults, use `polyship ship -o model=opus -o effort=high` with Claude.
-Those options also apply to conflict resolution.
-
 ### Choose the agent
 
-The same agent reviews the branch and resolves rebase conflicts. Built-in names are
-`claude`, `codex`, `opencode` (OpenCode 2.x with `run --standalone --auto`), `agy`
-(Antigravity), `copilot`, `gemini`, `grok` and `zcode` (Z.AI). Install and authenticate
-the CLI you select. OpenCode accepts provider/model IDs from `opencode models`. For
-ZCode itself, select the model in its own configuration.
+You can use different agents to write and review code. Polyship uses the same reviewer for conflicts.
 
-```bash
-polyship ship -o push=origin -o agent=opencode -o model=opencode/deepseek-v4.1-flash-free
-polyship ship -o agent=agy
-polyship ship -o agent=zcode
+- Set `-o agent=NAME` to choose explicitly, including when several CLIs are installed.
+- Otherwise Polyship looks for executable built-ins on `PATH`: `agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode` and `zcode`. Exactly one is selected automatically. With zero or several, it exits 2 when an agent is needed. Custom adapters always require an explicit choice.
+- With `-o review=off`, a clean merge needs no CLI. If selection fails during a conflict, the rebase stays open. Check `git status` and finish or abort the rebase before retrying.
+
+```sh
+polyship ship -o agent=opencode
+polyship ship -o agent=codex
+polyship ship -o agent=claude
 ```
+
+Install and authenticate the CLI you want. Each built-in uses its own permissions and sandbox.
+Review fixes and conflict resolution may need write access to the worktree and its Git directory.
+If the CLI fails or reports a blocked action, Polyship stops without retrying with more privileges.
+Inspect `ship.log` and `git status` before retrying. Project hooks still run through Worktrunk.
+
+### What a ship costs
+
+A new branch normally needs one review plus one agent call per rebase conflict.
+The CLI controls billing, model and effort. A review skill can launch additional agents.
+The log distinguishes explicit overrides from settings left to the CLI:
+
+```text
+ship: review by opencode (model CLI default, effort CLI default)
+```
+
+To override the model or effort, pass `-o model=MODEL` or `-o effort=LEVEL` with a supporting
+agent. These options apply to review and conflicts. Each omitted setting stays with the CLI.
+
+**Upgrading from v0.4.0?** Bare `polyship ship` no longer prefers one vendor, sets a model or effort,
+or bypasses CLI permissions. Check the selected CLI's cost and access settings before your first run.
+For the previous model and effort choices, use `-o agent=claude -o model=sonnet -o effort=medium`
+or `-o agent=codex -o effort=medium`.
 
 ### Connect another CLI
 
@@ -126,7 +136,7 @@ installation that provides `cursor-agent --print`:
 ```bash
 #!/usr/bin/env bash
 set -eu
-args=(--print --force --output-format text)
+args=(--print --output-format text)
 [ -z "${SHIP_MODEL:-}" ] || args+=(--model "$SHIP_MODEL")
 exec cursor-agent "${args[@]}" "$(cat)"
 ```
@@ -137,7 +147,7 @@ polyship ship -o agent=cursor
 ```
 
 A successful process exits zero. A review answer ends with `REVIEW OK` or
-`REVIEW BLOCKED: <reason>`. A conflict requiring the owner ends with
+`REVIEW BLOCKED: <reason>`. A conflict blocked by missing access ends with `CONFLICT BLOCKED: <reason>`. A conflict requiring the owner ends with
 `OWNER DECISION NEEDED: <A> vs <B>`. For a JSON-producing CLI, extract the final
 assistant answer in the adapter. Keep tool output and progress messages on stderr.
 A nonzero process exit stops shipping, even if the output contains an approval.
@@ -202,8 +212,8 @@ deterministic before it enters the gate.
 | Exit | `polyship ship` | `polyship merge` |
 |---|---|---|
 | 0 | The branch is on the target. | Same. |
-| 1 | The tests failed, the review blocked, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
-| 2 | Not ready: on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (see next column). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
+| 1 | Tests failed, an agent failed or was blocked, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
+| 2 | No unambiguous agent when needed, on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (see next column). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
 | 3 | The owner must choose between two product behaviors. The rebase stays open. | |
 | 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Inspect the changes before retrying. | |
 | 5 | At least one recorded commit is missing. Stop and save all work. Inspect the recovery tip in the message before any hard reset. | Same. |

@@ -65,10 +65,11 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 5. IF `ship` gets an argument that is not `-C` or `-o`, THEN the launcher MUST exit 2 naming it.
 6. IF `-C` names no directory, THEN the launcher MUST exit 2 naming it.
 7. IF `ship` or `merge` runs outside a git worktree, THEN the launcher MUST exit 2 naming the directory.
+8. IF the selected built-in cannot accept a model or effort override, THEN the launcher MUST exit 2 before launching it.
 
 ## Conformance
 
-An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P9 check clauses 1–8 and Failure Behavior 1–7 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
+An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P9 check clauses 1–8 and Failure Behavior 1–8 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
 
 ```
 Given the caller's shell sets MERGE_PUSH=evil

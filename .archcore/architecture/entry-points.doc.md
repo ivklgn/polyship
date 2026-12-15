@@ -37,4 +37,4 @@ Every entry point is a shell command; the scripts of `bin/` and the lab stands r
 - `@.config/wt.toml` `[pre-merge]` — hook. Worktrunk runs `lab/recover.sh`, `REPS=5 lab/lock.sh`, `lab/ship-checks.sh` and `lab/polyship-checks.sh` on every `bin/merge.sh` of this repository.
 - `@.github/workflows/ci.yml` — CI. The same four checks on macOS and Linux, on a push to `main`, a pull request, and before a release.
 - `@.github/workflows/release.yml` — CI. A pushed `vX.Y.Z` tag: the tag check, `ci.yml`, then `package.sh` and the GitHub Release.
-- `@bin/ship.sh` → `claude -p` or `codex exec` — subprocess. The agent for the review and each conflict round; `wt hook pre-merge --yes` — subprocess. The adopter's tests.
+- `@bin/ship.sh` → `@bin/agents.sh` — selected CLI or external adapter for review and conflicts. `wt hook pre-merge --yes` runs the adopter’s tests.

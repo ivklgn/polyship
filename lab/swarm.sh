@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # Real agents, dependent tasks, at once. One run = a throwaway JS repository with bin/ship.sh vendored in, N real
-# `claude -p` sessions (no MCP servers), each in its own worktree with one task of lab/swarm/tasks.tsv; the tasks
+# Claude Code or Codex sessions, each in its own worktree with one task of lab/swarm/tasks.tsv; the tasks
 # depend on each other in the forms D1-D5 of measurements/2026-10-22/PLAN.md. Every session ends its task with
 # scripts/ship.sh and acts on its exit code as the repository's CLAUDE.md says (the adopter instructions of the
 # guide). The oracle is lab/swarm/acceptance.test.js, which no session sees: run on every first-parent commit of main.
 #
-#   lab/swarm.sh                      one run, all tasks, sessions start within START_WINDOW seconds
-#   SUITE=12 START_WINDOW=60 TASKS="t01 t02" OUT=/tmp/swarm lab/swarm.sh
-#   SHIP_AGENT_MODEL=sonnet           the --model of every claude call (default: the CLI's default)
-#   SHIP_AGENT_EFFORT=medium          the --effort of every claude call (default: the CLI's default)
-#   SWARM_AGENT=codex                the sessions and ship.sh's agent are `codex exec` (no sandbox: in workspace-write a
-#                                     worktree's git dir is read-only, R22); SHIP_AGENT_MODEL and SHIP_AGENT_EFFORT: model, effort
+#   SWARM_AGENT=... lab/swarm.sh      explicitly select claude or codex for this paid experiment
+#   SWARM_AGENT=codex SUITE=12 START_WINDOW=60 TASKS="t01 t02" OUT=/tmp/swarm lab/swarm.sh
+#   SHIP_AGENT_MODEL=...              optional model for sessions and reviews
+#   SHIP_AGENT_EFFORT=...             optional reasoning effort for sessions and reviews
 #   SWARM_PUSH=1                     main is also on a bare remote; every merge goes through MERGE_PUSH=origin
 #   SWARM_REVIEW=1                    ship.sh runs its review step (SHIP_REVIEW_HOW: plain words, no plugin); default 0
 #   CLUSTERS=2                        a second copy of the fixture in src2/, locales/en2.json, test2/ with tasks t11-t20
@@ -19,6 +17,11 @@
 # (claude RSS and CPU, load, every 2 s), timeline.jsonl (acceptance per main commit), result.json.
 # ponytail: one fixture; real tasks of an adopter would need their own acceptance tests.
 set -uo pipefail
+case ${SWARM_AGENT:-} in
+  claude|codex) ;;
+  *) echo "Select SWARM_AGENT=claude or SWARM_AGENT=codex before starting real sessions" >&2; exit 2 ;;
+esac
+type -P "$SWARM_AGENT" >/dev/null || { echo "$SWARM_AGENT is not on PATH" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 SUITE=${SUITE:-12}; START_WINDOW=${START_WINDOW:-60}; CAP=${CAP:-1800}
 OUT=${OUT:-/tmp/swarm}; RUN=${RUN:-$(date +%Y%m%d-%H%M%S)}; D="$OUT/$RUN"; mkdir -p "$D/sessions"
@@ -133,7 +136,7 @@ time. Nobody can answer questions: decide, or stop as described below.
 - Never push, never commit on main, never change main directly.
 - Finish with one line: SHIPPED, STOPPED: <reason>, or GAVE UP: <reason>.
 J
-SWARM_AGENT=${SWARM_AGENT:-claude}; [ "$SWARM_AGENT" = codex ] && cp CLAUDE.md AGENTS.md   # Codex reads AGENTS.md
+[ "$SWARM_AGENT" = codex ] && cp CLAUDE.md AGENTS.md   # Codex reads AGENTS.md
 if [ "$CLUSTERS" = 2 ]; then
   cp -R src src2; cp locales/en.json locales/en2.json; mkdir -p test2; perl -pe 's{\.\./src/}{../src2/}g' test/basic.test.js > test2/basic.test.js
 fi
@@ -141,24 +144,26 @@ git add -A && git commit -qm "init: fixture for lab/swarm.sh" && base=$(git rev-
 if [ "${SWARM_PUSH:-0}" = 1 ]; then git init -q --bare "$LAB/origin.git"; git remote add origin "$LAB/origin.git"; git push -q origin main; export MERGE_PUSH=origin; fi
 wt config approvals add --yes >/dev/null 2>&1 || true
 
-mkdir -p "$LAB/bin"
-if [ "$SWARM_AGENT" = codex ]; then real=$(command -v codex)
-  cat > "$LAB/bin/codex" <<J
+# Isolate Claude sessions from real MCP services. Never inject model settings
+# into this wrapper: nested reviews already get their arguments from ship.sh.
+if [ "$SWARM_AGENT" = claude ]; then
+  mkdir -p "$LAB/bin"
+  export SWARM_CLAUDE
+  SWARM_CLAUDE=$(type -P claude)
+  cat > "$LAB/bin/claude" <<'J'
 #!/usr/bin/env bash
-exec "$real" ${SHIP_AGENT_MODEL:+-c model=\"$SHIP_AGENT_MODEL\"} ${SHIP_AGENT_EFFORT:+-c model_reasoning_effort=\"$SHIP_AGENT_EFFORT\"} "\$@"
+exec "$SWARM_CLAUDE" --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@"
 J
-else real=$(command -v claude)
-  cat > "$LAB/bin/claude" <<J
-#!/usr/bin/env bash
-exec "$real" --strict-mcp-config --mcp-config '{"mcpServers":{}}' ${SHIP_AGENT_MODEL:+--model $SHIP_AGENT_MODEL} ${SHIP_AGENT_EFFORT:+--effort $SHIP_AGENT_EFFORT} "\$@"
-J
+  chmod +x "$LAB/bin/claude"
+  export PATH="$LAB/bin:$PATH"
 fi
-chmod +x "$LAB/bin/$SWARM_AGENT"
-export PATH="$LAB/bin:$PATH" MERGE_EVENTS="$D/events.jsonl" SHIP_REVIEW=${SWARM_REVIEW:-0} SHIP_AGENT=$SWARM_AGENT
+export MERGE_EVENTS="$D/events.jsonl" SHIP_REVIEW=${SWARM_REVIEW:-0} SHIP_AGENT=$SWARM_AGENT
 export SHIP_REVIEW_HOW="for correctness, the task in the commit messages, and tests that guard it"
-# ship.sh's own model and effort defaults would come after the wrapper's flags and win: give it the same values
+unset SHIP_MODEL SHIP_EFFORT
 [ -z "${SHIP_AGENT_MODEL:-}" ] || export SHIP_MODEL=$SHIP_AGENT_MODEL
 [ -z "${SHIP_AGENT_EFFORT:-}" ] || export SHIP_EFFORT=$SHIP_AGENT_EFFORT
+. "$BIN/agents.sh"
+agent_options "ship_agent_$SWARM_AGENT" "${SHIP_MODEL:-}" "${SHIP_EFFORT:-}" || exit 2
 
 # host sampler: every claude process (sessions and the agents ship.sh calls), and the load
 ( while :; do
@@ -176,10 +181,10 @@ for t in $TASKS; do
   ( sleep "$delay"; s=$(now)
     printf '{"t":%s,"task":"%s","ev":"session-start"}\n' "$s" "$t" >> "$D/events.jsonl"
     if [ "$SWARM_AGENT" = codex ]; then
-      (cd "$p" && printf '%s\n' "$task" | codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -o "$D/sessions/$t.txt" -) > "$D/sessions/$t.log" 2> "$D/sessions/$t.err"; cr=$?
+      (cd "$p" && printf '%s\n' "$task" | codex exec ${agent_args[@]+"${agent_args[@]}"} -o "$D/sessions/$t.txt" -) > "$D/sessions/$t.log" 2> "$D/sessions/$t.err"; cr=$?
       python3 -c 'import json,sys; print(json.dumps({"result": open(sys.argv[1]).read() if __import__("os").path.exists(sys.argv[1]) else ""}))' "$D/sessions/$t.txt" > "$D/sessions/$t.json"; (exit $cr)
     else
-      (cd "$p" && printf '%s\n' "$task" | claude -p --permission-mode bypassPermissions --output-format json) > "$D/sessions/$t.json" 2> "$D/sessions/$t.err"
+      (cd "$p" && printf '%s\n' "$task" | claude -p ${agent_args[@]+"${agent_args[@]}"} --output-format json) > "$D/sessions/$t.json" 2> "$D/sessions/$t.err"
     fi
     printf '{"t":%s,"task":"%s","ev":"session-end","rc":%s,"secs":%s}\n' "$(now)" "$t" "$?" "$(perl -e "printf '%.1f', $(now)-$s")" >> "$D/events.jsonl"
   ) & pids+=($!)
