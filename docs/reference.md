@@ -1,0 +1,234 @@
+# Polyship CLI reference
+
+[Quick start](../README.md#quick-start) · [Setup for agents](../INSTALL.md) · [Project hooks](#project-hooks) · [Exit codes](#exit-codes) · [Logs](#logs)
+
+Run commands from the task worktree. Use `-C DIR` to run from another directory.
+
+| Command | Purpose |
+| --- | --- |
+| `polyship ship [-C DIR] [-o KEY=VALUE]...` | Review, test and merge the current branch. Ask an agent to resolve rebase conflicts. |
+| `polyship merge [-C DIR] [-o KEY=VALUE]... [FLAGS]` | Only the locked merge. Extra flags go to `wt merge`. No review or conflict agent. |
+| `polyship config [-o KEY=VALUE]...` | Show each setting and its source. A blank default means the script picks the value at runtime. |
+| `polyship check` | Run the recovery tests in temporary repositories. |
+| `polyship --version` | Show the installed version or `dev` in a source checkout. |
+
+The [installer](../install.sh) verifies the release archive against its SHA-256 checksum and links
+`~/.local/bin/polyship` to the installed version. Run it again to update. To pin a release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | POLYSHIP_VERSION=v0.4.0 sh
+```
+
+## Options
+
+Repeat `-o KEY=VALUE` to combine options. The last value for a key wins. Keep the exact command in your
+agent instructions. The launcher takes its settings from arguments only. Unknown keys exit with code 2.
+
+| Key | Default | What it does |
+|---|---|---|
+| `target` | Worktrunk's default branch | The branch every session merges into. |
+| `push` | none | Fetch the target and push the merge to this remote. |
+| `review` | `on` | `off` skips the review step. |
+| `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
+| `agent` | `claude`, else `codex` | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
+| `model` | `sonnet` for `claude`, else CLI default | Model passed to the selected adapter. |
+| `effort` | `medium` for `claude` and `codex`, else CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
+| `test` | `wt hook pre-merge --yes` | The tests before the queue. |
+| `prepare` | none | Run a command under the lock before the merge. |
+| `rounds` | `10` | Merge rounds per run. |
+| `stale_index_lock` | `60` | Seconds after which a git lock file counts as left by a killed command. |
+
+### Common commands
+
+```sh
+polyship ship -o agent=codex
+polyship ship -o target=develop
+polyship ship -o review_how='with /codereview'
+polyship ship -o review_how='against docs/review-checklist.md'
+polyship ship -o review=off
+```
+
+`review=off` skips the review only. A rebase conflict can still start the selected agent.
+
+### Push after merging
+
+If the project allows direct pushes and new worktrees start from `origin/main`, use:
+
+```sh
+polyship ship -o push=origin
+```
+
+This fetches the target, merges and pushes under the lock. Exit 0 means the remote also has the merge.
+Each clone has its own lock. If another machine pushes first, Polyship retries on the new target.
+It refuses to publish unrecorded local commits on that target (exit 2).
+
+### Test before the queue
+
+By default the pre-merge hook runs before the queue. If the branch already contains the target and
+the tested commit can merge unchanged, the hook need not run twice. A rebase conflict defers tests
+until the conflict is resolved. Keep the full suite in `[pre-merge]` in all cases.
+
+To get fast feedback, run only unit tests before the queue. With this override the full hook still
+runs under the lock even when the target has not moved.
+
+```sh
+polyship ship -o test='npm run test:unit'
+```
+
+`-o prepare='[ -d node_modules ] || npm ci'` runs under the lock. It is too late to install
+dependencies for the first test run. If a worktree skips `post-start`, put any required setup
+in `[pre-merge]` before the tests.
+
+### What a ship costs
+
+A new branch normally costs one agent review, plus one agent call per rebase conflict.
+A custom review skill can launch additional agents. Billing depends on your CLI and model.
+The first review line shows what Polyship selected:
+
+```text
+ship: review by claude (model sonnet, effort medium)
+```
+
+To override the defaults, use `polyship ship -o model=opus -o effort=high` with Claude.
+Those options also apply to conflict resolution.
+
+### Choose the agent
+
+The same agent reviews the branch and resolves rebase conflicts. Built-in names are
+`claude`, `codex`, `opencode` (OpenCode 2.x with `run --standalone --auto`), `agy`
+(Antigravity), `copilot`, `gemini`, `grok` and `zcode` (Z.AI). Install and authenticate
+the CLI you select. OpenCode accepts provider/model IDs from `opencode models`. For
+ZCode itself, select the model in its own configuration.
+
+```bash
+polyship ship -o push=origin -o agent=opencode -o model=opencode/deepseek-v4.1-flash-free
+polyship ship -o agent=agy
+polyship ship -o agent=zcode
+```
+
+### Connect another CLI
+
+Put an executable named `polyship-agent-NAME` on your PATH and select it with
+`-o agent=NAME`. Names accept ASCII letters, digits, hyphens and underscores.
+You can also pass an absolute executable path, including spaces.
+Built-in names take precedence. The adapter runs in the task worktree once per review
+or conflict. It reads the complete prompt on stdin, writes the assistant's answer
+to stdout and diagnostics to stderr, and waits for the CLI to finish. It inherits
+the optional `SHIP_MODEL` and `SHIP_EFFORT` and the repository marker `SHIP_AGENT_RUN`. Forward both
+the working directory and environment to the CLI and its tools.
+
+For example, save this as `~/.local/bin/polyship-agent-cursor` for a Cursor CLI
+installation that provides `cursor-agent --print`:
+
+```bash
+#!/usr/bin/env bash
+set -eu
+args=(--print --force --output-format text)
+[ -z "${SHIP_MODEL:-}" ] || args+=(--model "$SHIP_MODEL")
+exec cursor-agent "${args[@]}" "$(cat)"
+```
+
+```bash
+chmod +x ~/.local/bin/polyship-agent-cursor
+polyship ship -o agent=cursor
+```
+
+A successful process exits zero. A review answer ends with `REVIEW OK` or
+`REVIEW BLOCKED: <reason>`. A conflict requiring the owner ends with
+`OWNER DECISION NEEDED: <A> vs <B>`. For a JSON-producing CLI, extract the final
+assistant answer in the adapter. Keep tool output and progress messages on stderr.
+A nonzero process exit stops shipping, even if the output contains an approval.
+
+## Project hooks
+
+`[post-start]` prepares a new worktree. `[pre-merge]` is the gate. Its commands run in file order, and any
+non-zero exit stops the merge.
+
+```toml
+# Node with pnpm
+[post-start]
+deps = "pnpm install --frozen-lockfile --prefer-offline"
+[pre-merge]
+lint = "pnpm lint"
+test = "pnpm test"
+```
+
+```toml
+# Python with uv
+[post-start]
+deps = "uv sync --frozen"
+[pre-merge]
+test = "uv run pytest -q"
+```
+
+```toml
+# Go
+[pre-merge]
+vet = "go vet ./..."
+test = "go test ./..."
+```
+
+```toml
+# Rust
+[pre-merge]
+test = "cargo test --locked"
+```
+
+```toml
+# Swift package inside an app repository, plus a repository check script
+[pre-merge]
+test = "swift test --package-path Packages/Core"
+docs = "bash .config/docs-check.sh"
+```
+
+```toml
+# Anything with a Makefile
+[post-start]
+deps = "make deps"
+[pre-merge]
+test = "make check"
+```
+
+Keep the gate fast and stable. Merges go one at a time, so of the branches that are rebased under the lock a
+suite of `T` seconds lands at most `3600 / T` per hour; a branch whose gate passed on an unmoved target holds the
+lock for the merge alone. A test that fails under load (a timing bound, a shared port) stops real work: make it
+deterministic before it enters the gate.
+
+## Exit codes
+
+| Exit | `polyship ship` | `polyship merge` |
+|---|---|---|
+| 0 | The branch is on the target. | Same. |
+| 1 | The tests failed, the review blocked, or there is no progress. | `prepare` failed, a fresh git lock file is in the way, or (`push`) the fetch or the push failed; the target is back where it was. |
+| 2 | Not ready: on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (see next column). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
+| 3 | The owner must choose between two product behaviors. The rebase stays open. | |
+| 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Inspect the changes before retrying. | |
+| 5 | At least one recorded commit is missing. Stop and save all work. Inspect the recovery tip in the message before any hard reset. | Same. |
+| other | | The code from `wt merge`. |
+
+## Logs
+
+Wait for the command in the foreground. Piping it to `head` or `tail` can hide its exit code.
+If you lose the output, check the task worktree:
+
+```sh
+dir=$(git rev-parse --absolute-git-dir)
+cat "$dir/ship-result"    # <exit code> <time> <branch>
+cat "$dir/ship.log"       # output of the latest run
+```
+
+Check the timestamp and branch. A killed process may leave an older result.
+Stage logs include `ship-review.log`, `ship-test.log` and `ship-conflict.log`. For a failed
+test after a rebase, read `ship.log`. The timing line includes the queue wait in `merge`.
+
+## How it works
+
+![The full review, test, merge and conflict flow](how-it-works.svg)
+
+The queue protects the target only when writers use it and the hook checks the behavior you care about.
+A branch can contain intermediate commits that fail. Each merge commit records the final tree.
+Use `git log --first-parent` to follow those merges.
+
+[Measurements](../measurements/REPORT.md) · [Known limits](../.archcore/architecture/known-limits.doc.md) ·
+[CLI spec](../.archcore/architecture/polyship-cli.spec.md) · [Release spec](../.archcore/architecture/polyship-release.spec.md) ·
+[Ship spec](../.archcore/architecture/ship-sh.spec.md) · [Merge spec](../.archcore/architecture/merge-sh.spec.md)
