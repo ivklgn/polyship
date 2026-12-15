@@ -65,6 +65,12 @@ while [ $# -gt 0 ]; do
 done
 [ -z "$dir" ] || cd "$dir" 2>/dev/null || die "no directory $dir"
 
+# Check the final combination even for config. This never runs a CLI.
+if [ -n "${set_SHIP_AGENT:-}" ]; then
+  selected=$(resolve_agent "$set_SHIP_AGENT") || die "unknown agent '$set_SHIP_AGENT'"
+  agent_options "$selected" "${set_SHIP_MODEL:-}" "${set_SHIP_EFFORT:-}" || exit 2
+fi
+
 # only arguments count: a variable left in the caller's shell does not reach the scripts
 while read -r key var kind; do
   if eval "[ -n \"\${set_$var+x}\" ]"; then eval "export $var=\"\$set_$var\""; src=flag; else unset "$var"; src=default; fi

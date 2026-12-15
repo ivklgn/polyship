@@ -56,8 +56,7 @@
 #   R21 a kill inside ship.sh's rebase before the tests leaves CHERRY_PICK_HEAD with no rebase, or a rebase-merge/ without
 #       head-name: with the branch checked out and a clean tree ship.sh clears it and lands (R21, R21b); with an
 #       uncommitted edit it leaves it alone, exit 2 (R21c) (lab/kill-stress.sh STUCK, about 3 in 550).
-#   R22 SHIP_AGENT=codex finishes a conflict: Codex's workspace-write sandbox keeps a worktree's git dir read-only, so
-#       ship.sh runs it without one (the real sandbox on macOS with codex, an imitation of its refusal elsewhere).
+#   R22 The CLI controls access. A denied Git write stops the conflict round, and an authorized run can land.
 #   R23 merge.sh skips the pre-merge hook only for the commit ship.sh's gate passed (MERGE_TESTED): skipped for
 #       that commit on a target that is in it (R23); run when it names another commit (R23b), when the target is
 #       not in the branch, so wt merge rebases (R23c), when a rejected push merges again on top (R23d), when the
@@ -66,6 +65,7 @@
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
 set -uo pipefail
+unset SHIP_AGENT SHIP_MODEL SHIP_EFFORT SHIP_REVIEW SHIP_REVIEW_HOW SHIP_ROUNDS
 unset MERGE_PREPARE MERGE_TARGET MERGE_EVENTS  # the stand builds its own repos; the caller's merge config (pnpm ship exports MERGE_PREPARE) must not reach them
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 LAB=$(mktemp -d /tmp/wt-recover.XXXXXX); trap 'rm -rf "$LAB"' EXIT
@@ -702,25 +702,32 @@ branch s3; echo s3 > "$LAB/r.s3/w.txt"; git -C "$LAB/r.s3" add w.txt; git -C "$L
 gd=$(git -C "$LAB/r.s3" rev-parse --absolute-git-dir); git -C "$LAB/r.s3" rev-parse HEAD > "$gd/CHERRY_PICK_HEAD"; echo edit >> "$LAB/r.s3/f.txt"
 rc=0; (cd "$LAB/r.s3" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r21c.log" 2>&1) || rc=$?
 [ $rc = 2 ] && [ -f "$gd/CHERRY_PICK_HEAD" ] && grep -q edit "$LAB/r.s3/f.txt" && ok "R21c the cherry-pick state with an uncommitted edit: left alone, exit 2" || bad "R21c exit $rc, state kept? $([ -f "$gd/CHERRY_PICK_HEAD" ] && echo yes || echo no), edit kept? $(grep -c edit "$LAB/r.s3/f.txt")"
-# R22: SHIP_AGENT=codex resolving a conflict. In Codex's workspace-write sandbox a worktree's git dir is read-only (the
-# .git pointer's target is protected, even when added as a writable root): git add and rebase --continue fail, and
-# no conflict can be resolved (lab/swarm.sh SWARM_AGENT=codex: 0 of 10 sessions could commit). The stub runs the
-# resolution under Codex's real sandbox when ship.sh asks for one (macOS with codex), elsewhere it acts as that
-# sandbox does: the git writes fail and nothing is resolved.
-real_codex=""; command -v codex >/dev/null 2>&1 && [ "$(uname)" = Darwin ] && real_codex=$(command -v codex)
+# R22: simulate a CLI that refuses to write the index, then one allowed by the owner.
 repo; branch s1
 printf 'a\nb s1\nc\n' > "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam "s1: line b"
 printf 'a\nb main\nc\n' > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam "main: line b"
-mkdir -p "$LAB/cstub"; cat > "$LAB/cstub/codex" <<STUB
+t0=$(git -C "$LAB/r" rev-parse HEAD)
+mkdir -p "$LAB/cstub"; cat > "$LAB/cstub/codex" <<'STUB'
 #!/bin/sh
 cat >/dev/null
-fix='printf "a\\\\nb main s1\\\\nc\\\\n" > f.txt && git add f.txt && GIT_EDITOR=true git rebase --continue >/dev/null 2>&1; echo resolved'
-case " \$* " in *" workspace-write "*) [ -n "$real_codex" ] || { echo "sandbox: git dir read-only"; exit 0; }; exec "$real_codex" sandbox -P :workspace -C "\$PWD" -- sh -c "\$fix" ;; esac
-exec sh -c "\$fix"
+echo "$*" >> "$R22_CALLS"
+[ "$*" = "exec -" ] || exit 12
+if [ "$R22_WRITE" = no ]; then echo "permission denied: git index" >&2; exit 13; fi
+printf 'a\nb main s1\nc\n' > f.txt && git add f.txt && GIT_EDITOR=true git rebase --continue
 STUB
 chmod +x "$LAB/cstub/codex"
-rc=0; (cd "$LAB/r.s1" && PATH="$LAB/cstub:$PATH" SHIP_AGENT=codex SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r22.log" 2>&1) || rc=$?
-[ $rc = 0 ] && git -C "$LAB/r" show "$T:f.txt" | grep -qx "b main s1" && ok "R22 SHIP_AGENT=codex resolves a conflict: its git writes are not sandboxed away, landed" || bad "R22 SHIP_AGENT=codex conflict: ship.sh exit $rc ($(grep 'ship:\|fatal' "$LAB/r22.log" | tail -1))"
+: > "$LAB/r22.calls"
+for access in no yes; do
+  rc=0; (cd "$LAB/r.s1" && PATH="$LAB/cstub:$PATH" R22_CALLS="$LAB/r22.calls" R22_WRITE="$access" SHIP_AGENT=codex SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r22.log" 2>&1) || rc=$?
+  if [ "$access" = no ]; then
+    [ "$rc" = 1 ] && [ "$(cat "$LAB/r22.calls")" = "exec -" ] && grep -q 'permission denied' "$LAB/r22.log" &&
+      [ "$(git -C "$LAB/r" rev-parse HEAD)" = "$t0" ] && git -C "$LAB/r.s1" rev-parse --verify REBASE_HEAD >/dev/null &&
+      ok "R22 denied Git write: one attempt, open rebase, target unmoved" || bad "R22 denial: exit $rc ($(tail -2 "$LAB/r22.log"))"
+    git -C "$LAB/r.s1" rebase --abort || bad "R22 expected an open rebase"
+  else
+    [ "$rc" = 0 ] && git -C "$LAB/r" show "$T:f.txt" | grep -qx "b main s1" && ok "R22 authorized CLI resolves conflict and lands" || bad "R22 authorized: exit $rc ($(tail -2 "$LAB/r22.log"))"
+  fi
+done
 # A CLI may emit its final response before reporting a transport or quota failure.
 # Replaying that output must stop before the merge, even when it ends in approval.
 repo; branch s1

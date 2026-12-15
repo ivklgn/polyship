@@ -2,11 +2,11 @@
 # Replay a real, human-resolved conflict through bin/ship.sh with a real agent, and compare the agent's
 # result with the human's. The source is a back-merge commit BM (parents: branch tip P1, mainline P2)
 # whose two parents conflict. The lab is a local clone with no remote: main = P2, branch = P1; ship.sh
-# rebases the branch onto main, calls the agent on every conflict, fast-forwards. The oracle is the
+# rebases the branch onto main, calls the agent on every conflict, then merges. The oracle is the
 # human's tree: `git diff BM main` after the run. Read-only for the source repository.
 #
 #   lab/replay.sh <repo> <bm-sha> [<out-dir>]
-#   SHIP_AGENT=codex lab/replay.sh …      the agent ship.sh calls (default claude)
+#   SHIP_AGENT=NAME lab/replay.sh …       the agent ship.sh calls (otherwise detect the sole installed CLI)
 #
 # Prints one JSON line: case, commits replayed, conflicted files, ship exit code, agent rounds, seconds,
 # and the diff against the human resolution — on the conflicted files and on the whole tree.
@@ -23,17 +23,19 @@ git checkout -q -B main "$P2"
 git worktree add -q -b mr "$L/mr" "$P1"
 files=$(git merge-tree --write-tree --name-only "$P1" "$P2" | sed -n '2,/^$/p' | grep -v '^$')
 commits=$(git rev-list --count "$(git merge-base "$P1" "$P2")..$P1")
-real=$(command -v claude)
-cat > "$L/bin/claude" <<EOF
+if real=$(type -P claude) && [ -f "$real" ] && [ -x "$real" ]; then
+  export REPLAY_CLAUDE="$real"
+  cat > "$L/bin/claude" <<'EOF'
 #!/usr/bin/env bash
-exec "$real" --strict-mcp-config --mcp-config '{"mcpServers":{}}' "\$@"
+exec "$REPLAY_CLAUDE" --strict-mcp-config --mcp-config '{"mcpServers":{}}' "$@"
 EOF
-chmod +x "$L/bin/claude"
+  chmod +x "$L/bin/claude"
+fi
 t0=$(date +%s)
 (cd "$L/mr" && PATH="$L/bin:$PATH" SHIP_REVIEW=0 SHIP_TEST=true MERGE_EVENTS="$L/events.jsonl" "$HERE/bin/ship.sh") > "$L/ship.log" 2>&1
 rc=$?
 secs=$(( $(date +%s) - t0 ))
-rounds=$(grep -c '"ev":"ship-conflict"' "$L/events.jsonl" 2>/dev/null || echo 0)
+rounds=$(grep -c '"ev":"ship-conflict"' "$L/events.jsonl" 2>/dev/null) || rounds=0
 landed=false; git merge-base --is-ancestor mr main && landed=true
 # the human's tree vs the agent's: conflicted files, then the whole tree
 diff_files=$(git diff --numstat "$BM" main -- $files | awk '{a+=$1; d+=$2} END{print a+0 "+" d+0 "-"}')

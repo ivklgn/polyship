@@ -21,14 +21,14 @@ Install the CLI once per machine. No scripts to copy or CI server to run. Exit `
 
 ## Quick start
 
-Paste this into Claude Code or Codex in your project. The agent will verify setup with a temporary local merge.
+Paste this into your coding agent in the project. The agent will verify setup with a temporary local merge.
 
 ```text
 Set up Polyship in this repo. Use our tests and keep merges local.
 Follow https://raw.githubusercontent.com/ivklgn/polyship/main/INSTALL.md
 ```
 
-**Use trusted repositories only.** Polyship lets Claude Code and Codex edit files and commit fixes without approval prompts. Codex also runs without its sandbox.
+**Use trusted repositories only.** Polyship runs your project hooks. The reviewer keeps its CLI permissions and sandbox. If it reports a denied action, shipping stops.
 
 <details>
 <summary><strong>Set up by hand</strong> · macOS or Linux</summary>
@@ -59,6 +59,8 @@ Review the hooks before approving them with `wt config approvals add --yes`. Com
 
 Copy this into `AGENTS.md` or `CLAUDE.md`. Replace `main` if your default branch differs.
 
+With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship uses it automatically. With several, name the reviewer in the command below, for example `polyship ship -o agent=opencode`. The reviewer can be different from the agent writing the code.
+
 ```markdown
 ## Shipping
 
@@ -72,16 +74,16 @@ Copy this into `AGENTS.md` or `CLAUDE.md`. Replace `main` if your default branch
 
 ## How it works
 
-1. **Review.** The reviewer can commit fixes or block the branch. The default is `claude` (Sonnet) if available, otherwise `codex`. Both use medium effort. Your CLI bills agent calls. If the branch was already reviewed, run `polyship ship -o review=off`.
+1. **Review.** Your chosen agent reviews the branch and can commit fixes or block the merge. It uses its own model and effort settings. Already reviewed? Add `-o review=off`.
 2. **Tests.** Polyship rebases onto the current target if needed and runs your `[pre-merge]` hook before joining the queue. **Without a test hook, code can merge untested.**
 3. **Merge.** One lock covers all worktrees in the clone. Polyship reuses the test result only if the same commit can merge unchanged. Each branch gets a merge commit.
 
-**Rebase conflict?** Even with review off, an agent can read the commit messages, resolve the conflict and retry. If it needs a product decision, it leaves the rebase open and exits with `3`.
+**Rebase conflict?** The selected agent can resolve conflicts using the commit messages, even with review off. If it needs a product decision, it leaves the rebase open and exits with `3`.
 
 <details>
 <summary>Supported agents and custom adapters</summary>
 
-Built-ins: `claude`, `codex`, `opencode`, `agy`, `copilot`, `gemini`, `grok`, `zcode`. Select one with `polyship ship -o agent=codex`.
+Polyship supports `agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode` and `zcode`. [Choose a CLI or override its settings](docs/reference.md#choose-the-agent).
 
 A custom `polyship-agent-NAME` runs in the task worktree with no arguments. It reads a prompt on stdin, writes the final answer to stdout and diagnostics to stderr, and exits zero on success. Forward the environment to its tools. [Adapter contract and example](docs/reference.md#connect-another-cli)
 

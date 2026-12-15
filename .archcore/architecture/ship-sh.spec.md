@@ -16,7 +16,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Agent subprocess: @bin/agents.sh resolves a built-in, an executable `polyship-agent-NAME` on PATH, or an explicitly named absolute executable. The adapter runs in the current worktree with one prompt on stdin, the optional `SHIP_MODEL` and `SHIP_EFFORT`, and `SHIP_AGENT_RUN`. External adapters receive no arguments. The adapter forwards the environment to its agent tools, returns the final answer on stdout, writes diagnostics on stderr and waits for completion.
 - The CLI also records a repository run under @.archcore/architecture/run-logs.spec.md. The archive setting leaves the following latest-run files in place.
 - Logs in the worktree's git dir: `ship-review.log`, `ship-test.log`, `ship-conflict.log`; `ship.log`, the whole output of the last run; `ship-result`, one line `<exit code> <time> <branch>` of the last run. The output ends with `ship: time: <stage> <N> s, …`, the stages being `review`, `rebase`, `tests`, `merge` and `conflict`.
-- Verdict lines the agent ends with: `REVIEW OK`, `REVIEW BLOCKED: <reason>`, `OWNER DECISION NEEDED: <A> vs <B>`.
+- Verdict lines the agent ends with: `REVIEW OK`, `REVIEW BLOCKED: <reason>`, `CONFLICT BLOCKED: <reason>`, `OWNER DECISION NEEDED: <A> vs <B>`.
 - Exit codes: 0, 1, 2, 3, 4, 5. Events: `ship-round`, `ship-conflict`, `ship-fence-pass`, `ship-exit`.
 
 ## Normative Behavior
@@ -51,18 +51,19 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 29. WHEN `SHIP_TEST` is set or the tests were skipped, ship.sh MUST give merge.sh an empty `MERGE_TESTED` (S12).
 30. WHEN ship.sh exits after a stage started, ship.sh MUST print `ship: time:` with the seconds of each stage (S14).
 31. WHEN `SHIP_EFFORT` is set, ship.sh MUST pass it to every agent run: `--effort` to `claude`, `-c model_reasoning_effort` to `codex`, the variable to an external adapter (S15).
-32. WHEN the agent is `claude` and `SHIP_MODEL` or `SHIP_EFFORT` is unset, ship.sh MUST use `sonnet` and `medium` for the unset one (S15).
-33. WHEN the agent is `codex` and `SHIP_EFFORT` is unset, ship.sh MUST use `medium` (S15).
+32. WHEN model or effort is unset, ship.sh MUST leave that setting to the selected CLI or adapter (S15).
+33. WHEN an agent is needed without an explicit selection, ship.sh MUST select the sole executable built-in CLI on PATH (S16).
 34. WHEN the review starts, ship.sh MUST print the agent with the model and effort it passes (S15).
+35. WHEN launching a built-in agent, ship.sh MUST preserve the CLI’s permission and sandbox settings (S9, S15, R22).
 
 ## Constraints & Invariants
 - Invariant: ship.sh never merges, moves the target, or resolves a conflict itself; git writes happen in merge.sh and in the agent.
 - Invariant: exit 0 implies `landed` returned 0: the branch is on the target with every recorded commit (`@bin/lib.sh`).
 - Constraint: one agent call per step and no retry of the agent; only the merge loops, `SHIP_ROUNDS` rounds.
-- Constraint: the agent runs without an allow-list; the fence check is the guard against a moved target, a new remote, or a planted hook.
+- Constraint: the CLI controls Git access. A denied action can leave an open rebase. The fence still checks the target, remotes and hooks.
 - Constraint: a verdict is the last non-empty line exactly; the same phrase quoted inside prose is not a verdict.
-- Constraint: the defaults of behaviors 32 and 33 keep the cost of a review mid-priced when the CLI's own default is its strongest model at its highest effort; an external adapter keeps its own defaults.
-- Constraint: the default is `claude` when on PATH, else `codex`. Built-ins take precedence over named adapters. An explicit absolute path selects that executable. @README.md lists the built-ins and shows the adapter contract.
+- Constraint: the selected CLI controls costs by default. An explicit model or effort applies to review and conflict resolution.
+- Constraint: only built-ins participate in automatic selection. Custom adapters require an explicit name or absolute executable path. Built-ins take precedence over names. @README.md lists the built-ins and shows the adapter contract.
 - Constraint: the default `SHIP_TEST` is `wt hook pre-merge --yes --target=<target>`, the adopter's own gate with the `{{ target }}` that `wt merge` gives it.
 - Constraint: `ship.log` is truncated once at the start and both streams append to it, so a later line never overwrites an earlier one.
 - Constraint: a rebase counts as finished when no step is left, the branch is at HEAD, HEAD is not its old tip, and the tree is clean.
@@ -83,9 +84,11 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 12. IF an agent run ends with a target move the moves log does not hold, THEN ship.sh MUST exit 4 (R8).
 13. IF an agent run ends with the remotes or the hooks changed, THEN ship.sh MUST exit 4.
 14. IF `SHIP_EFFORT` is set and the agent is a built-in other than `claude` or `codex`, THEN ship.sh MUST exit 2 before any agent run (S15).
+15. IF selection is ambiguous or no executable is available when needed, THEN ship.sh MUST exit 2 without calling an agent (S16).
+16. IF the agent reports `CONFLICT BLOCKED: …`, THEN ship.sh MUST exit 1 without another merge attempt (S17).
 
 ## Conformance
-An implementation is conformant when it satisfies behaviors 1–34, holds the invariants, and follows failure rules 1–14. `@lab/ship-checks.sh` S1–S15 checks its own decisions with a stub agent. `@lab/race.sh` `MODE=ship` with a stub agent (0 violations at N = 10, 20 and 30 with dependent and duplicate work, `@measurements/REPORT.md` 2026-10-22 and 23), `@lab/recover.sh` R1, R1b–R1e, R5b, R8, R8b, R8c, R9, R10, R10b, R10c, R19g, R19j, R21–R21c, R22, `@lab/swarm.sh` (real agents, N = 10 and 20) and `@lab/replay.sh` (a real agent, 10 of 10 cases landed) exercise it.
+An implementation is conformant when it satisfies behaviors 1–35, holds the invariants, and follows failure rules 1–16. `@lab/ship-checks.sh` S1–S17 checks its own decisions with a stub agent. `@lab/race.sh` `MODE=ship` with a stub agent (0 violations at N = 10, 20 and 30 with dependent and duplicate work, `@measurements/REPORT.md` 2026-10-22 and 23), `@lab/recover.sh` R1, R1b–R1e, R5b, R8, R8b, R8c, R9, R10, R10b, R10c, R19g, R19j, R21–R21c, R22, `@lab/swarm.sh` (real agents, N = 10 and 20) and `@lab/replay.sh` (a real agent, 10 of 10 cases landed) exercise it.
 
 Given a branch with committed work and a clean tree,
 When the rebase stops on a conflict between two incompatible product behaviors,
