@@ -24,18 +24,32 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 . "$here/agents.sh"
+. "$here/logs.sh"
 cd "$(git rev-parse --show-toplevel)"
 gd=$(git rev-parse --absolute-git-dir)
 # A caller can lose this run's exit code and output: a tool limit moves it to the background, a pipe into tail drops the
 # code and the failing test's name (seen with agents in an adopter's month of logs). Both stay in this worktree's git
 # dir: ship.log, the whole output; ship-result, one line "<exit code> <time> <branch>" written on every exit but a kill.
 # Both append: a tee that only truncates keeps its own offset, and its next line would overwrite what stderr added.
-: > "$gd/ship.log"; exec > >(tee -a "$gd/ship.log") 2> >(tee -a "$gd/ship.log" >&2)
+log_begin ship
+: > "$gd/ship.log"
+outputs=("$gd/ship.log")
+[ -z "$log_full" ] || outputs+=("$log_full/ship.log")
+exec > >(umask 077; tee -a "${outputs[@]}") 2> >(umask 077; tee -a "${outputs[@]}" >&2)
 # Where the time went, on every exit: without it a session that waited for minutes cannot tell a slow review from a
 # slow suite or a long queue (an adopter's two stuck threads, 2026-12-08). stage <name> closes the stage before it.
 times=; st=; s0=0
-stage() { [ -z "$st" ] || times="$times${times:+, }$st $((SECONDS - s0)) s"; st=${1:-}; s0=$SECONDS; }
-trap 'rc=$?; stage; [ -z "$times" ] || echo "ship: time: $times"; ev ship-exit "\"rc\":$rc"; printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"' EXIT
+stage() {
+  local name=${1:-} status=${2:-0}
+  case $name in
+    review) log_event stage review "$status" "${AGENT##*/}" "$model" "$effort" ;;
+    tests) if [ -n "$log_dir" ]; then
+      log_event stage tests "$status" "$(git merge-base "$target" HEAD || :)" "$(git rev-parse HEAD)" "$test_kind"
+    fi ;;
+    *) log_event stage "$name" "$status" ;;
+  esac
+  [ -z "$st" ] || times="$times${times:+, }$st $((SECONDS - s0)) s"; st=${1:-}; s0=$SECONDS; }
+trap 'rc=$?; stage "" "$rc"; log_finish "$rc"; [ -z "$times" ] || echo "ship: time: $times"; ev ship-exit "\"rc\":$rc"; printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"' EXIT
 # A session killed inside a rebase leaves it open, often with a lock of its own (refs/heads/<branch>.lock, index.lock,
 # rebase-merge/git-rebase-todo.lock, R10b):
 # then --continue fails until someone removes the file (R10). Remove the old ones, as merge.sh does (R5, R7), and say what
@@ -82,8 +96,9 @@ fi
 # with MERGE_PUSH the local target is not the whole answer: a merge whose push a kill or the network cut off is local
 # only, and merge.sh is what pushes it (R19j)
 if [ $l = 0 ]; then
-  m=0; [ -z "${MERGE_PUSH:-}" ] || { stage merge; MERGE_TESTED= "$here/merge.sh" || m=$?; }
+  m=0; [ -z "${MERGE_PUSH:-}" ] || { stage merge; MERGE_TESTED='' run_merge || m=$?; }
   [ $m = 0 ] || exit $m
+  log_outcome=already_landed
   echo "ship: $branch is already on $target"; exit 0
 fi
 
@@ -113,8 +128,13 @@ agent_run=$(git rev-parse --path-format=absolute --git-common-dir)
 logs=$(git rev-parse --git-dir) # per worktree; the logs stay for diagnosis (ship-review.log, ship-test.log, ship-conflict.log)
 agent() { # <prompt> <stdout log>
   local rc=0
+  case $2 in
+    ship-review.log) stage_output "$2" review.log ;;
+    ship-conflict.log) stage_output "$2" "conflict-$round.log" ;;
+  esac
   before=$(fence)
-  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${args[@]+"${args[@]}"} | tee "$logs/$2" | tail -20 || rc=$?
+  printf %s "$1" | SHIP_AGENT_RUN="$agent_run" "$adapter" ${args[@]+"${args[@]}"} | tee "$stage_file" | tail -20 || rc=$?
+  latest_output "$2"
   guard
   if [ "$rc" != 0 ]; then
     echo "ship: $AGENT failed (exit $rc); see $logs/ship.log" >&2
@@ -143,13 +163,13 @@ guard() {
   echo "ship: $target, the remotes or .git/hooks changed while the agent ran, and not only by merge.sh; stopped. Check git reflog $target, git remote and .git/hooks, then run ship.sh again." >&2; exit 4
 }
 # The verdict is the last non-empty line, exactly: a phrase quoted in the agent's prose is not a verdict.
-verdict() { awk '{ sub(/\r$/, "") } /[^[:space:]]/ { last=$0 } END { print last }' "$logs/$1"; }
+verdict() { awk '{ sub(/\r$/, "") } /[^[:space:]]/ { last=$0 } END { print last }' "$stage_file"; }
 
 if [ "${SHIP_REVIEW:-1}" != 0 ]; then
   echo "ship: review by $AGENT (model ${model:-CLI default}, effort ${effort:-CLI default})"; stage review
   how=${SHIP_REVIEW_HOW:-for correctness, the task in the commit messages, tests}
   agent "Review the changes of this branch against $target (git diff $target...HEAD) $how. Nobody can answer questions: do not ask any. Fix every blocker and major finding in place and commit the fixes with a message that names the finding. If a finding cannot be fixed here or needs the owner's product decision, do not fix it. Do not merge, do not touch $target, do not run ship.sh, do not add remotes or git hooks. Your last line is exactly REVIEW OK, or REVIEW BLOCKED: <reason> when a blocker or major finding is left." ship-review.log
-  v=$(verdict ship-review.log)
+  v=$(verdict)
   case "$v" in
     "REVIEW OK") ;;
     "REVIEW BLOCKED"*) echo "ship: $v" >&2; exit 1 ;;
@@ -170,26 +190,35 @@ if ! git merge-base --is-ancestor "$target" HEAD; then
     echo "ship: the branch conflicts with $target; no tests before the queue: the merge rounds resolve it, the pre-merge hook tests it"; }
 fi
 if [ $pre = 1 ]; then
+  test_kind=initial; [ -z "${SHIP_TEST:-}" ] || test_kind=custom_test
   echo "ship: tests before the queue"; stage tests
   # The default gate is the adopter's pre-merge hook with the target wt merge gives it ({{ target }}; alone, wt hook
   # names the branch itself there). The commit is read before it runs: while it is still HEAD under the lock, merge.sh
   # does not run the hook again (MERGE_TESTED). Another SHIP_TEST is another command than the hook, so the hook still
   # runs there.
   [ -n "${SHIP_TEST:-}" ] || tested=$(git rev-parse HEAD)
-  if [ -n "${SHIP_TEST:-}" ]; then sh -c "$SHIP_TEST"; else wt hook pre-merge --yes "--target=$target"; fi >"$logs/ship-test.log" 2>&1 || { tail -40 "$logs/ship-test.log" >&2; echo "ship: tests are red on $branch (full log: $logs/ship-test.log); fix the branch, then run ship.sh again" >&2; exit 1; }
+  stage_output ship-test.log tests.log
+  test_rc=0
+  if [ -n "${SHIP_TEST:-}" ]; then sh -c "$SHIP_TEST"; else wt hook pre-merge --yes "--target=$target"; fi >"$stage_file" 2>&1 || test_rc=$?
+  latest_output ship-test.log
+  if [ "$test_rc" != 0 ]; then
+    tail -40 "$stage_file" >&2
+    echo "ship: tests are red on $branch (full log: $stage_file); fix the branch, then run ship.sh again" >&2
+    exit 1
+  fi
 fi
 
 # more rounds than before: another session's merge no longer ends the run with 4, so one run sees more moves
 for round in $(seq 1 "${SHIP_ROUNDS:-10}"); do
   echo "ship: merge (round $round)"; ev ship-round "\"round\":$round"; stage merge
-  m=0; MERGE_TESTED=$tested "$here/merge.sh" || m=$?
+  m=0; MERGE_TESTED=$tested run_merge || m=$?
   [ $m = 0 ] && break
   [ $m = 5 ] && exit 5
   if [ -d "$(git rev-parse --git-dir)/rebase-merge" ]; then
-    echo "ship: rebase stopped on a conflict; asking $AGENT"; ev ship-conflict; stage conflict
+    echo "ship: rebase stopped on a conflict; asking $AGENT"; ev ship-conflict; stage conflict "$m"
     agent "A rebase onto $target stopped on a conflict in this worktree (git status). Read both sides and the commit messages (git log $target -5, git log REBASE_HEAD -1): they carry the intent. If both intents can hold, resolve, git add, GIT_EDITOR=true git rebase --continue. If this commit's intent is already on $target (another session did the same thing, in other code), run git rev-parse REBASE_HEAD >> $dropped, then git rebase --skip. If the two sides want incompatible product behaviors, do NOT choose: leave the rebase open, commit nothing, and make your last line exactly: OWNER DECISION NEEDED: <option A> vs <option B>." ship-conflict.log
     # A product conflict stays open for the owner, with the conflict visible in the worktree.
-    v=$(verdict ship-conflict.log)
+    v=$(verdict)
     case "$v" in "OWNER DECISION NEEDED"*) echo "ship: $v (the rebase is left open in this worktree)" >&2; exit 3 ;; esac
     [ -d "$(git rev-parse --git-dir)/rebase-merge" ] && { echo "ship: rebase still open after the agent; finish it by hand" >&2; exit 1; }
   else

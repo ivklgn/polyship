@@ -29,6 +29,9 @@ git init -q -b main "$LAB/repo"; R="$LAB/repo"; git -C "$R" commit -q --allow-em
 # the copy brings lib.sh along: a merge.sh that cannot source it fails at once, and every check below would pass
 # with no merge ever run; cnt() below makes each check prove the stub was entered
 src=${MERGE_SH:-$HERE/bin/merge.sh}; M="$LAB/merge.sh"; cp "$src" "$M"; [ ! -f "$(dirname "$src")/lib.sh" ] || cp "$(dirname "$src")/lib.sh" "$LAB/"
+for helper in logs.sh logs.pl; do
+  [ ! -f "$(dirname "$src")/$helper" ] || cp "$(dirname "$src")/$helper" "$LAB/"
+done
 mkdir "$LAB/bin"
 # The stub wt: `wt merge` is the critical section; entering while another section is open is an overlap. Any other
 # wt call (lib.sh asks for the default branch) must not count as an entry, or a merge.sh that dies before the lock

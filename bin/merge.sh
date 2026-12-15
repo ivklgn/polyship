@@ -18,24 +18,42 @@
 #                                     is that commit, the target is in it and the tree is clean, the hook is not run again.
 #   MERGE_TARGET, MERGE_EVENTS        see lib.sh
 set -euo pipefail
-. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+. "$here/logs.sh"
 # ship.sh merges when its agent is done; a merge by the agent itself would pass the fence as a recorded move (R8c).
 # The marker names the repository, so the agent's children merge elsewhere: a test suite, the lab's stands (R8d).
 [ "${SHIP_AGENT_RUN:-}" != "$(git rev-parse --path-format=absolute --git-common-dir)" ] || { echo "merge: refused: run by ship.sh's agent; ship.sh merges this branch when the agent is done" >&2; exit 2; }
+log_begin merge
+if [ -n "$log_full" ]; then
+  exec > >(umask 077; tee -a "$log_full/merge.log") 2> >(umask 077; tee -a "$log_full/merge.log" >&2)
+fi
+pending_owned=
+finish_merge() {
+  local code=$?
+  if [ -n "${pending_owned:-}" ]; then rm -f "$pending"; fi
+  exec 9>&-
+  log_finish "$code"
+}
+trap finish_merge EXIT
 # The lock is flock(2) on fd 9, held by this shell: the kernel drops it when the shell exits by any
 # means, SIGKILL included, so there is no stale lock, no pid to trust and no takeover race (lab/lock.sh).
 # The file's text only names the holder for the waiting message.
 lock="$(git rev-parse --git-common-dir)/wt-merge.lock"
 exec 9>>"$lock"
+log_event lock.wait
+waited=0
 ev lock-wait
 if ! perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)'; then
   echo "merge: waiting for the merge lock, held by: $(cat "$lock" 2>/dev/null)" >&2
+  waited=1
   w=$SECONDS
   perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; flock($f, LOCK_EX) or die "flock: $!"'
   echo "merge: got the merge lock after $((SECONDS - w)) s" >&2   # the queue's share of a slow ship, in the log
 fi
 printf 'pid %s, worktree %s, since %s\n' $$ "$PWD" "$(date '+%F %T')" > "$lock"
 ev lock-taken
+log_event lock.acquired "$waited"
 
 # A wt merge killed between moving the target and syncing the target's checkout leaves that checkout's index
 # at an older target: every later merge touching those paths is refused ("conflicting uncommitted changes"),
@@ -93,7 +111,7 @@ if [ -f "$pending" ]; then
   fi
   rm -f "$pending"
 fi
-trap 'rm -f "$pending"' EXIT   # every exit but a kill: a pending record outlives only a killed merge.sh
+pending_owned=1   # every exit but a kill: a pending record outlives only a killed merge.sh
 # MERGE_PUSH=<remote>: the target is published there, and new worktrees start from <remote>/<target>. Under the lock the
 # target first takes what the remote has, and a merge counts only once the remote took it: a rejected push (another
 # machine pushed meanwhile) puts the target back and merges again on top (R19c); any other refusal puts it back, exit 1
@@ -138,10 +156,16 @@ for try in 1 2 3 4 5; do
   rc=1; skipped=
   if [ -n "${MERGE_TESTED:-}" ] && [ "$MERGE_TESTED" = "$(git rev-parse HEAD)" ]; then
     rc=0; wt merge --yes --no-remove --no-squash --no-ff --no-hooks --no-commit --no-rebase "$target" "$@" 9>&- || rc=$?
-    if [ $rc = 0 ]; then skipped=1; echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped
+    if [ $rc = 0 ]; then skipped=1; echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped; log_event gate.reused
     else echo "merge: not the tree the gate passed any more (the target moved, or the worktree has changes); merging with the hook" >&2; fi
   fi
-  [ -n "$skipped" ] || { rc=0; wt merge --yes --no-remove --no-squash --no-ff "$target" "$@" 9>&- || rc=$?; }
+  if [ -z "$skipped" ]; then
+    if [ -n "$log_dir" ]; then
+      log_event gate.request "$t0" "$(git rev-parse HEAD 9>&-)" "$try" "${POLYSHIP_ROUND:-1}" "${SHIP_TEST:+yes}"
+    fi
+    rc=0; wt merge --yes --no-remove --no-squash --no-ff "$target" "$@" 9>&- || rc=$?
+    log_event gate.return "$rc"
+  fi
   # --no-hooks drops the adopter's post-merge hook with the pre-merge one: run it as wt merge does, in the target's
   # checkout and in the background. shortcut: {{ branch }}, {{ commit }} and {{ worktree_path }} name the target there,
   # not the merged branch (wt hook takes no override for them); upgrade when wt can skip one hook type.
@@ -169,7 +193,7 @@ for try in 1 2 3 4 5; do
   if [ "$(git rev-parse "$rt")" = "$r0" ]; then
     echo "merge: $MERGE_PUSH refused the push of $target (see above); $target is back at $t0, nothing merged" >&2; rc=1; break
   fi
-  ev push-rejected; rc=1
+  log_event push.rejected; ev push-rejected; rc=1
   [ $try = 5 ] && { echo "merge: $MERGE_PUSH/$target moved during each of 5 tries; nothing merged, run it again" >&2; break; }
   echo "merge: $MERGE_PUSH/$target moved while this merge ran; merging again on top (try $try)" >&2
 done

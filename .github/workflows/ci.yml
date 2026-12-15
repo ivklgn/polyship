@@ -36,3 +36,4 @@ jobs:
       - run: REPS=5 lab/lock.sh
       - run: lab/ship-checks.sh
       - run: lab/polyship-checks.sh
+      - run: lab/logs.sh

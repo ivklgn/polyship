@@ -33,7 +33,7 @@ setup() {
   LAB=$(mktemp -d /tmp/merge-race.XXXXXX); R="$LAB/repo"
   git init -q -b main "$R"; cd "$R"
   mkdir -p .config scripts
-  cp "$HERE/bin/merge.sh" "$HERE/bin/lib.sh" scripts/
+  cp "$HERE/bin/merge.sh" "$HERE/bin/lib.sh" "$HERE/bin/logs.sh" "$HERE/bin/logs.pl" scripts/
   printf 'line1\nline2\nline3\n' > shared.txt
   cat > lib.sh <<'EOF'
 greet() { echo "hello $1"; }

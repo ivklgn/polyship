@@ -24,7 +24,7 @@ data="$HOME/.local/share/polyship"; P="$HOME/.local/bin/polyship"
 
 # a source tree: the real launcher and packaging, stub scripts
 S="$LAB/src"; mkdir -p "$S/bin" "$S/lab" "$S/.github/scripts"
-cp "$HERE/bin/polyship" "$HERE/bin/agents.sh" "$HERE/bin/lib.sh" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
+cp "$HERE/bin/polyship" "$HERE/bin/agents.sh" "$HERE/bin/lib.sh" "$HERE/bin/logs.sh" "$HERE/bin/logs.pl" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
 cp "$HERE/README.md" "$HERE/LICENSE" "$S/"
 for s in ship merge; do
   printf '#!/usr/bin/env bash\necho "dir=$(cd "$(dirname "$0")" && pwd)"\necho "pwd=$PWD"\nenv | grep -E "^(MERGE|SHIP)_" | sort\necho "args=$*"\n' > "$S/bin/$s.sh"
@@ -39,7 +39,7 @@ rc=0; pkg 0.2 || rc=$?; [ $rc != 0 ] && [ ! -e "$LAB/rel/0.2/polyship.tar.gz" ] 
 rc=0; pkg v0.2.0 || rc=$?
 list=$(tar -tzf "$LAB/rel/v0.2.0/polyship.tar.gz" 2>/dev/null | sed 's#^\./##' | grep -v -e '/$' -e '^$' | LC_ALL=C sort | tr '\n' ' ')
 sum=$(cd "$LAB/rel/v0.2.0" && shasum -a 256 -c checksums.txt 2>&1)
-[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
+[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/logs.pl bin/logs.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
   ok "P1 v0.2.0: the archive holds bin/, lab/recover.sh, VERSION; checksums.txt matches" || bad "P1 package: exit $rc, files: $list, sum: $sum"
 
 # --- P2 ----------------------------------------------------------------------------------------------
@@ -74,7 +74,7 @@ out=$(cd "$A" && "$P" ship -o review=off 2>&1); printf '%s\n' "$out" | grep -qx 
 
 # --- P6 ----------------------------------------------------------------------------------------------
 p6=ok
-for a in "ship -o bogus=1" "ship -o push" "ship -o review=maybe" "ship -o rounds=0" "ship -o agent=gpt" "frobnicate" "ship extra" "ship -C $LAB/missing"; do
+for a in "ship -o bogus=1" "ship -o logs=all" "logs --stage garbage" "ship -o push" "ship -o review=maybe" "ship -o rounds=0" "ship -o agent=gpt" "frobnicate" "ship extra" "ship -C $LAB/missing"; do
   rc=0; (cd "$A" && "$P" $a) >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || p6="$a: exit $rc"
 done
 mkdir "$LAB/plain"; rc=0; (cd "$LAB/plain" && "$P" ship) >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || p6="outside a worktree: exit $rc"
@@ -82,11 +82,11 @@ mkdir "$LAB/plain"; rc=0; (cd "$LAB/plain" && "$P" ship) >/dev/null 2>&1 || rc=$
 
 # --- P7 ----------------------------------------------------------------------------------------------
 out=$("$P" config -o review=off -o push=origin -o agent=opencode -o model=provider/model -o effort=medium)
-[ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 11 ] && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
+[ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 12 ] && grep -qxF "$(printf 'CONFIG\tlogs\tsummary\tdefault')" <<< "$out" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tpush\torigin\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\trounds\t\tdefault')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tagent\topencode\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tmodel\tprovider/model\tflag')" &&
   printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\teffort\tmedium\tflag')" &&
-  ok "P7 config: 11 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
+  ok "P7 config: 12 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
 
 # --- P8 ----------------------------------------------------------------------------------------------
 out=$(cd "$A" && "$P" merge -o push=origin --no-squash 2>&1)
@@ -94,4 +94,5 @@ printf '%s\n' "$out" | grep -qx 'args=--no-squash' && printf '%s\n' "$out" | gre
 out=$("$P" ship -C "$A/sub" 2>&1); printf '%s\n' "$out" | grep -qx "pwd=$A/sub" && ok "P8 -C runs in that directory" || bad "P8 -C: $out"
 out=$("$P" check 2>&1); [ "$out" = "PASS stub BIN=$data/0.3.0/bin" ] && ok "P8 check: recover.sh with BIN of the version" || bad "P8 check: $out"
 
+[ "$("$P" history -C "$A" --json)" = "[]" ] && ok "P9 packaged history reads a new repository" || bad "P9 history"
 exit $status
