@@ -8,6 +8,8 @@ Run commands from the task worktree. Use `-C DIR` to run from another directory.
 | --- | --- |
 | `polyship ship [-C DIR] [-o KEY=VALUE]...` | Review, test and merge the current branch. Ask an agent to resolve rebase conflicts. |
 | `polyship merge [-C DIR] [-o KEY=VALUE]... [FLAGS]` | Only the locked merge. Extra flags go to `wt merge`. No review or conflict agent. |
+| `polyship history [-C DIR] [--json]` | List archived runs across worktrees. |
+| `polyship logs [-C DIR] [ID] [--stage NAME] [--path]` | Read a run, follow output with `--follow`, or get the path. |
 | `polyship config [-o KEY=VALUE]...` | Show each setting and its source. A blank default means the script picks the value at runtime. |
 | `polyship check` | Run the recovery tests in temporary repositories. |
 | `polyship --version` | Show the installed version or `dev` in a source checkout. |
@@ -36,6 +38,7 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 | `test` | `wt hook pre-merge --yes` | The tests before the queue. |
 | `prepare` | none | Run a command under the lock before the merge. |
 | `rounds` | `10` | Merge rounds per run. |
+| `logs` | `summary` | Record run metadata. Choose `full` to archive output or `off` to skip the archive. See [Logs](#logs). |
 | `stale_index_lock` | `60` | Seconds after which a git lock file counts as left by a killed command. |
 
 ### Common commands
@@ -207,6 +210,54 @@ deterministic before it enters the gate.
 | other | | The code from `wt merge`. |
 
 ## Logs
+
+After a failure, copy the run ID printed by `polyship ship` or `polyship merge`. In any worktree of
+the same repository, run the following commands. Replace `a7f3c912` with the ID you copied.
+
+```sh
+polyship history                   # newest first, across worktrees
+polyship logs a7f3c912             # summary, or the full transcript if recorded
+polyship logs                      # latest archived run in this worktree
+polyship logs a7f3c912 --path      # absolute path to the run directory
+polyship logs --follow             # follow this run (events in summary mode)
+polyship logs --all --follow       # live events across worktrees
+polyship history -C ../project --json
+```
+
+**By default, only the summary survives worktree removal.** It includes branch, target, agent settings,
+commit IDs, stage times, queue wait, gate requests and outcome. The archive stays local to this clone.
+The existing latest-run files described below still contain output in the worktree's Git directory.
+Read those before retrying or removing the worktree. To see the last test failure before the queue, use
+`cat "$(git rev-parse --git-dir)/ship-test.log"`. For failures during the merge, read `ship.log`.
+
+To diagnose a future failure after the worktree is gone, opt in **before** running the command.
+Detailed logs can contain code, test data, credentials or private agent output. Review them before sharing.
+
+```sh
+polyship ship -o logs=full
+polyship logs a7f3c912 --stage tests   # all recorded attempts in order
+polyship logs a7f3c912 --stage review
+polyship logs a7f3c912 --stage merge
+polyship logs a7f3c912 --follow        # stream an active transcript
+```
+
+Each archive lives under `$(git rev-parse --path-format=absolute --git-common-dir)/polyship/logs/`.
+The shared `polyship.log` contains timestamped key-value events. Each UTC date has one directory per
+run (`HHMMSS-ID`) with a versioned `result.json`. Full mode adds `ship.log` or `merge.log`, plus stage
+files such as `review.log`, `tests.log`, `tests-2.log` and `conflict-1.log` when available.
+Use `-o logs=off` to skip the archive for a single invocation. Neither mode changes the latest-run files.
+
+Queue wait is part of merge time. A gate request means Worktrunk was asked to merge with hooks.
+A conflict can stop it before any test runs. In full mode Polyship extracts recognizable pre-merge
+output from the merge transcript. Unknown hook times appear as `+?` in history and `null` in test
+records. Only observed checks appear in `tests`. See `gate_requests` for all requests. An interrupted run has no known exit code.
+A recording failure prints a warning and leaves the merge decision to the usual checks.
+
+At the start of an archived run, or on `polyship logs --prune`, Polyship removes finished runs'
+raw files after 7 days and discards oldest details above 500 MiB per repository. It retains summaries
+and events for 90 days. Active runs are exempt. No background service runs.
+
+### Latest worktree files
 
 Wait for the command in the foreground. Piping it to `head` or `tail` can hide its exit code.
 If you lose the output, check the task worktree:

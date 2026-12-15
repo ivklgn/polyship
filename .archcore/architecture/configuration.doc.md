@@ -6,7 +6,7 @@ tags:
   - "config"
 ---
 
-Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh` and the headers of `@bin/lib.sh`, `@bin/merge.sh`, `@bin/ship.sh`; the project-side contract is the Worktrunk hook config `.config/wt.toml` of the adopter. Names and purpose only.
+Source: the key table in `@docs/reference.md` (Options), `@bin/polyship`, `@install.sh` and the headers of `@bin/lib.sh`, `@bin/merge.sh`, `@bin/ship.sh`; the project-side contract is the Worktrunk hook config `.config/wt.toml` of the adopter. Names and purpose only.
 
 ## Merge (bin/merge.sh, bin/lib.sh)
 - MERGE_TARGET — the branch every session merges into; default from `wt config state default-branch`
@@ -27,7 +27,7 @@ Source: the key table in `@README.md` (Configure), `@bin/polyship`, `@install.sh
 - SHIP_AGENT_RUN — set by ship.sh for its agent runs to this repository's git common dir; merge.sh refuses to run in that repository
 
 ## Arguments (bin/polyship)
-`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; a key without an argument leaves its variable unset, so a variable in the caller's shell does not reach the scripts. Keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, model → SHIP_MODEL, effort → SHIP_EFFORT, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
+`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; an omitted option discards any inherited value. The logs option sets POLYSHIP_LOG_MODE to summary by default, full for archived output or off to skip archiving. Other keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, model → SHIP_MODEL, effort → SHIP_EFFORT, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
 
 ## Install (install.sh)
 - POLYSHIP_VERSION — the release to install, `vX.Y.Z`; default `latest`

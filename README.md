@@ -87,6 +87,9 @@ A custom `polyship-agent-NAME` runs in the task worktree with no arguments. It r
 
 </details>
 
-[Exit codes and logs](docs/reference.md#exit-codes) · [Options and agent adapters](docs/reference.md) · [Detailed diagram](docs/how-it-works.svg) · [Measurements](measurements/REPORT.md) · [Known limits](.archcore/architecture/known-limits.doc.md)
+Use `polyship history` to find a run across worktrees and `polyship logs <id>` to inspect it.
+By default Polyship saves a local summary for 90 days. To keep detailed output for 7 days, run `polyship ship -o logs=full`. [Run logs and privacy](docs/reference.md#logs)
+
+[Exit codes](docs/reference.md#exit-codes) · [Options and agent adapters](docs/reference.md) · [Detailed diagram](docs/how-it-works.svg) · [Measurements](measurements/REPORT.md) · [Known limits](.archcore/architecture/known-limits.doc.md)
 
 [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

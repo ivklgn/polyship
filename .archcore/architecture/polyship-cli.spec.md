@@ -17,6 +17,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 
 - `polyship ship [-C DIR] [-o KEY=VALUE]...` — runs `bin/ship.sh`; exit codes are ship.sh's.
 - `polyship merge [-C DIR] [-o KEY=VALUE]... [FLAGS]` — runs `bin/merge.sh`; FLAGS go to `wt merge`.
+- `polyship history [-C DIR] [--json]` and `polyship logs [-C DIR] [ID] [OPTIONS]` read local history. The selectors and retention policy belong to @.archcore/architecture/run-logs.spec.md.
 - `polyship config [-o KEY=VALUE]...` — one line `CONFIG<TAB>key<TAB>value<TAB>source` per key; source `flag` or `default`.
 - `polyship check` — runs `lab/recover.sh` with `BIN` set to the version's `bin/`.
 - `polyship --version` — `polyship <version>` from the release's `VERSION` file, or `polyship dev` in a checkout.
@@ -24,6 +25,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 
 | Key | Values | Variable |
 |---|---|---|
+| `logs` | `summary` (default), `full`, `off` | `POLYSHIP_LOG_MODE` |
 | `target` | branch | `MERGE_TARGET` |
 | `push` | remote | `MERGE_PUSH` |
 | `prepare` | command | `MERGE_PREPARE` |
@@ -41,7 +43,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 1. WHEN a command starts, the launcher MUST resolve its own path through every symlink and use that version directory for the whole run.
 2. WHEN `-o` names a known key, the launcher MUST export its value under the key's variable for that command.
 3. WHEN `-o` repeats a key, the launcher MUST use the last value.
-4. WHEN no argument sets a key, the launcher MUST unset the key's variable, so the script's default applies.
+4. WHEN no argument sets a key, the launcher MUST discard its inherited value and use the documented default.
 5. WHEN `-C DIR` is given, the launcher MUST run the command in DIR.
 6. WHEN `polyship config` runs, the launcher MUST print every key with its effective value and source.
 7. WHEN `config` prints `review`, the launcher MUST print `on` or `off`, as the argument takes it.
@@ -66,7 +68,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 
 ## Conformance
 
-An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P8 check clauses 1–8 and Failure Behavior 1–7 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
+An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P9 check clauses 1–8 and Failure Behavior 1–7 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
 
 ```
 Given the caller's shell sets MERGE_PUSH=evil

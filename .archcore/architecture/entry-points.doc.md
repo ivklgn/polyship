@@ -11,7 +11,8 @@ Every entry point is a shell command; the scripts of `bin/` and the lab stands r
 ## CLI
 - `@bin/ship.sh` — CLI. The tail of a task: agent review, tests, merge.sh, conflict rounds; exit 0 means the branch is on the target.
 - `@bin/merge.sh` — CLI. The locked merge of the current branch into the target; arguments go to `wt merge` as flags.
-- `@bin/polyship` — CLI. The per-machine command: `ship`, `merge`, `config`, `check`, `--version`; turns `-o KEY=VALUE` into env and runs ship.sh or merge.sh of its own version directory (`.archcore/architecture/polyship-cli.spec.md`).
+- `@bin/polyship` — CLI. The per-machine command: `ship`, `merge`, `history`, `logs`, `config`, `check`, `--version`; turns `-o KEY=VALUE` into env and runs ship.sh or merge.sh of its own version directory (`.archcore/architecture/polyship-cli.spec.md`).
+- @bin/logs.sh connects the ship and merge scripts to @bin/logs.pl, the internal recorder and reader. @lab/logs.sh exercises the public commands in isolated repositories.
 - `@install.sh` — CLI. `curl … | sh` once per machine and again to update: downloads `polyship.tar.gz` of a release, verifies its sha256, unpacks it into a version directory and links `~/.local/bin/polyship`; writes nothing into a repository (`.archcore/architecture/polyship-release.spec.md`).
 - `@.github/scripts/package.sh` — CLI. `package.sh vX.Y.Z <dir>`: the release assets `polyship.tar.gz` and `checksums.txt`.
 - `@example/demo.sh` — CLI. Three scripted sessions ship at once into a throwaway repository under /tmp; no agent.
