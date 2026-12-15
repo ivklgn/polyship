@@ -11,6 +11,7 @@
 #   R3  two sessions make the same change; the second rebase drops its commit as already applied. That is a merge,
 #       not a loss: exit 0, not 5.
 #   R4  a pre-merge hook that exits 5 (pytest: no tests collected) is a red merge, not lost commits: exit 1.
+#   R4b the same hook before the queue: the final two lines name the exit code and the worktree test log.
 #   R5  a git command killed while it held index.lock (in the branch's worktree or in the target's checkout): an
 #       old lock is removed and the merge lands; a fresh one (a command may still run) stops with exit 1 and a reason.
 #   R6  a duplicate with a different patch landed first: the original's rebase drops it as empty by itself (exit 0:
@@ -153,6 +154,10 @@ git -C "$LAB/r.s1" rebase -q "$T"; (cd "$LAB/r" && wt config approvals add --yes
 echo s1 > "$LAB/r.s1/j.txt"; git -C "$LAB/r.s1" add j.txt; git -C "$LAB/r.s1" commit -qm "s1: new file"
 rc=0; (cd "$LAB/r.s1" && "$BIN/merge.sh" > "$LAB/r4.log" 2>&1) || rc=$?
 [ $rc = 1 ] && ! git -C "$LAB/r" cat-file -e "$T:j.txt" 2>/dev/null && ok "R4 a pre-merge hook's exit 5 is exit 1, the target unmoved" || bad "R4 merge.sh exit $rc for a hook that exits 5 (want 1; 5 means lost commits)"
+rc=0; (cd "$LAB/r.s1" && POLYSHIP_LOG_MODE=summary SHIP_REVIEW=0 SHIP_TEST= "$BIN/ship.sh" > "$LAB/r4b.log" 2>&1) || rc=$?
+gd=$(git -C "$LAB/r.s1" rev-parse --absolute-git-dir)
+[ "$rc" = 1 ] && [ -s "$gd/ship-test.log" ] && tail -2 "$LAB/r4b.log" | grep -F 'ship: exit 1' | grep -Fq "$gd/ship-test.log" &&
+  ok "R4b shortened output points to the failed test log" || bad "R4b exit $rc ($(tail -2 "$LAB/r4b.log"))"
 
 # --- R5 ----------------------------------------------------------------------------------------------
 old() { touch -t "$(perl -MPOSIX -e 'print strftime("%Y%m%d%H%M.%S", localtime(time - 120))')" "$1"; }  # 2 minutes ago

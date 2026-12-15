@@ -305,8 +305,13 @@ cat "$dir/ship.log"       # output of the latest run
 ```
 
 Check the timestamp and branch. A killed process may leave an older result.
-Stage logs include `ship-review.log`, `ship-test.log` and `ship-conflict.log`. For a failed
-test after a rebase, read `ship.log`. The timing line includes the queue wait in `merge`.
+**Read the path printed next to `ship: exit 1` before retrying.** For a test failure before
+the queue, the latest output is in `ship-test.log`. For a failure during the locked merge,
+read `ship.log` instead. Another run can overwrite these files. The default archive keeps
+only a summary. Use `-o logs=full` to keep separate output per run.
+
+Other stage logs include `ship-review.log` and `ship-conflict.log`. The timing line includes
+the queue wait in `merge`.
 
 ## How it works
 

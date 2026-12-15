@@ -47,7 +47,18 @@ stage() {
     *) log_event stage "$name" "$status" ;;
   esac
   [ -z "$st" ] || times="$times${times:+, }$st $((SECONDS - s0)) s"; st=${1:-}; s0=$SECONDS; }
-trap 'rc=$?; stage "" "$rc"; log_finish "$rc"; [ -z "$times" ] || echo "ship: time: $times"; ev ship-exit "\"rc\":$rc"; printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"' EXIT
+# Print the failure after archive diagnostics so a short tail still shows the log.
+failure=
+finish_ship() {
+  local rc=$1
+  stage "" "$rc"
+  log_finish "$rc"
+  [ -z "$failure" ] || printf 'ship: exit %s — %s\n' "$rc" "$failure" >&2
+  [ -z "$times" ] || echo "ship: time: $times"
+  ev ship-exit "\"rc\":$rc"
+  printf "%s %s %s\n" "$rc" "$(date +%FT%T)" "${branch:-?}" > "$gd/ship-result"
+}
+trap 'finish_ship "$?"' EXIT
 # A session killed inside a rebase leaves it open, often with a lock of its own (refs/heads/<branch>.lock, index.lock,
 # rebase-merge/git-rebase-todo.lock, R10b):
 # then --continue fails until someone removes the file (R10). Remove the old ones, as merge.sh does (R5, R7), and say what
@@ -119,7 +130,7 @@ prepare_agent() {
 }
 # the agent's marker names this repository only: its children (a test suite, the lab's stands) still merge elsewhere (R8d)
 agent_run=$(git rev-parse --path-format=absolute --git-common-dir)
-logs=$(git rev-parse --git-dir) # per worktree; the logs stay for diagnosis (ship-review.log, ship-test.log, ship-conflict.log)
+logs=$gd # Absolute paths work from the caller's directory even with -C.
 agent() { # <prompt> <stdout log>
   local rc=0
   case $2 in
@@ -223,7 +234,7 @@ if [ $pre = 1 ]; then
   latest_output ship-test.log
   if [ "$test_rc" != 0 ]; then
     tail -40 "$stage_file" >&2
-    echo "ship: tests are red on $branch (full log: $stage_file); fix the branch, then run ship.sh again" >&2
+    failure="tests are red on $branch. Read the log before retrying: $stage_file"
     exit 1
   fi
 fi
@@ -274,7 +285,8 @@ The last nonempty line is parsed by a program. Use plain text for that line. Put
     [ -d "$gd/rebase-merge" ] && { echo "ship: rebase still open without a verdict; see $logs/ship-conflict.log" >&2; exit 1; }
   else
     [ $m = 2 ] && { echo "ship: merge.sh refused (see above); not a test failure" >&2; exit 2; }   # e.g. MERGE_PUSH and an owner's local commit
-    echo "ship: merge failed without a conflict (red tests after the rebase, a git lock, MERGE_PREPARE: see above)" >&2; exit 1
+    failure="merge failed without a conflict (tests after rebase, Git lock or MERGE_PREPARE). Read the log before retrying: ${log_full:-$gd}/ship.log"
+    exit 1
   fi
 done
 # the same test as merge.sh: ancestry alone passes a branch whose last conflict round skipped its commit (R11)
