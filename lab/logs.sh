@@ -43,6 +43,12 @@ git worktree remove "$lab/one"
 "$P" logs "$id" | grep 'one is on main' >/dev/null
 echo "PASS retest after target move and lookup after removal"
 
+# A package manager can append two lines before an agent reads only the last four.
+check_failure_hint() {
+  { cat "$1"; printf '%s\n' 'package script failed' 'package manager warning'; } |
+    tail -4 | grep -F 'ship: exit 1' | grep -F -- "$2" >/dev/null
+}
+
 # The latest worktree output is still available even without raw archiving.
 new_branch second
 new_branch third
@@ -50,6 +56,7 @@ rc=0
 "$P" ship -C "$lab/second" -o review=off -o 'test=echo private-value; false' >"$lab/red" 2>&1 || rc=$?
 [ "$rc" = 1 ]
 gd=$(git -C "$lab/second" rev-parse --absolute-git-dir)
+check_failure_hint "$lab/red" "$gd/ship-test.log"
 grep -q private-value "$gd/ship-test.log"
 grep -q '^1 ' "$gd/ship-result"
 ! grep -R -q private-value .git/polyship/logs || exit 1
@@ -154,8 +161,17 @@ touch "$lab/end"
 rc=0; wait "$long" || rc=$?
 [ "$rc" = 1 ]
 grep -q public "$first/tests.log"
+check_failure_hint "$lab/full.out" "$first/tests.log"
 if grep -R -q never-archive .git/polyship/logs; then exit 1; fi
 echo 'PASS explicit opt-in and private concurrent transcripts'
+
+# A failure under the lock must point at the merge output, not a passing pre-queue test.
+rc=0
+"$P" ship -C "$lab/overlap" -o logs=off -o review=off -o prepare=false >"$lab/merge.out" 2>&1 || rc=$?
+[ "$rc" = 1 ]
+gd=$(git -C "$lab/overlap" rev-parse --absolute-git-dir)
+check_failure_hint "$lab/merge.out" "$gd/ship.log"
+echo 'PASS failure hints survive shortened output and identify the right log'
 
 # A single oversized run cannot evict previously kept, smaller runs.
 previous=$("$P" logs -C "$lab/killed" --path)

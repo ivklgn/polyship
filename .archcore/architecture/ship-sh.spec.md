@@ -78,10 +78,10 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 3. IF a rebase is open in the worktree at the start, THEN ship.sh MUST exit 2 naming the open rebase (R10).
 4. IF the verdict is `REVIEW BLOCKED: …` or no verdict line exists, THEN ship.sh MUST exit 1 naming the log.
 5. IF the reviewer changed the checked out branch or HEAD, or left uncommitted changes, THEN ship.sh MUST stop with exit 1 after the fence check (S4, S19).
-6. IF the tests exit non-zero, THEN ship.sh MUST exit 1 after the last 40 log lines.
+6. IF the tests exit non-zero, THEN ship.sh MUST exit 1 after the last 40 log lines. After archive diagnostics and before the timing line, it MUST print the ship exit code and the absolute path to this attempt’s test output (R4b).
 7. IF a reviewer reports `OWNER DECISION NEEDED: …`, THEN ship.sh MUST exit 3, leaving any open rebase to the owner.
 8. IF a rebase is still open without a valid conflict verdict or a round stops in a rebase without unmerged files, THEN ship.sh MUST exit 1.
-9. IF merge.sh fails without an open rebase, THEN ship.sh MUST exit 1 (red tests after the rebase, a lock, MERGE_PREPARE).
+9. IF merge.sh fails without an open rebase, THEN ship.sh MUST exit 1 (red tests after the rebase, a lock, MERGE_PREPARE). The final diagnostic MUST identify the exit code and the ship log for this attempt, since the earlier test log may show a passing check.
 10. IF the branch is not on the target after `SHIP_ROUNDS` rounds, THEN ship.sh MUST exit 1.
 11. IF `SHIP_AGENT` names an unknown agent, THEN ship.sh MUST exit 2.
 12. IF an agent run ends with a target move the moves log does not hold, THEN ship.sh MUST exit 4 (R8).
