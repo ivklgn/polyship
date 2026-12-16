@@ -71,7 +71,7 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 6. IF a rebase drops a commit whose patch is already on the target, THEN `landed` MUST return 0 (R3).
 7. IF a dropped commit applies cleanly to the target and changes nothing, THEN `landed` MUST return 0 (R6).
 8. IF the agent named a dropped commit in `merge-dropped`, THEN `landed` MUST excuse that commit only (R6).
-9. IF a `pre-merge` hook exits 5, THEN merge.sh MUST return 1 (R4).
+9. IF `wt merge` forwards a `pre-merge` hook's exit 5, THEN merge.sh MUST return 1 (R4). Worktrunk 0.85.1 reports hook failures as 4 regardless of the hook's own code. Behavior 10 applies to that 4.
 10. IF a merge was SIGKILLed between moving the target and syncing its checkout, THEN the next merge.sh MUST finish that sync (R2).
 11. IF applying a dropped commit to the target conflicts, THEN `landed` MUST count that commit as lost (R6c).
 12. IF the local target has commits the remote's target lacks that no merge.sh recorded, THEN merge.sh MUST exit 2 and push nothing (R19d).

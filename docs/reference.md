@@ -256,6 +256,10 @@ deterministic before it enters the gate.
 | 6 | [Fix the review finding or finish the rebase](#fix-and-retry), then repeat the same command. | |
 | other | | The code from `wt merge`. |
 
+For a failed pre-merge hook, `polyship ship` returns `1`. The lower-level `polyship merge`
+forwards Worktrunk's status, including `4` for a failed hook on Worktrunk 0.85.1.
+It translates a `5` from Worktrunk to `1` so that only missing commits can cause exit `5`.
+
 ## Logs
 
 After a failure, copy the run ID printed by `polyship ship` or `polyship merge`. In any worktree of
