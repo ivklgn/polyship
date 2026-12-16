@@ -62,6 +62,7 @@
 #       that commit on a target that is in it (R23); run when it names another commit (R23b), when the target is
 #       not in the branch, so wt merge rebases (R23c), when a rejected push merges again on top (R23d), when the
 #       target moves between merge.sh's check and the rebase (R23e), and for an uncommitted change (R23f).
+#   R24 a killed ship releases its output pipe and status timer even while the reviewer is still running.
 #
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
@@ -838,6 +839,24 @@ stub 'echo REVIEW OK; exit 7'
 rc=0; (cd "$LAB/r.s1" && PATH="$LAB/stub:$PATH" SHIP_AGENT=claude SHIP_TEST=true "$BIN/ship.sh" > "$LAB/adapter.log" 2>&1) || rc=$?
 [ "$rc" = 1 ] && [ "$(git -C "$LAB/r" rev-parse HEAD)" = "$t0" ] && grep -q 'exit 7' "$LAB/adapter.log" &&
   ok "adapter failure after REVIEW OK: target unmoved" || bad "adapter failure after REVIEW OK: ship.sh exit $rc"
+
+# R24: killing only the caller must close the pipe before the reviewer exits.
+if [ "$T" = main ]; then
+  stub 'touch "$R24/r24.ready"; for i in $(seq 1 200); do [ ! -e "$R24/release" ] || exit 0; sleep .1; done'
+  mkfifo "$LAB/output"
+  (cat "$LAB/output" >"$LAB/r24.log" && touch "$LAB/closed") &
+  reader=$!
+  (cd "$LAB/r.s1" && R24="$LAB" SHIP_AGENT="$LAB/stub/claude" exec "$BIN/ship.sh") >"$LAB/output" 2>&1 &
+  victim=$!
+  for i in $(seq 1 100); do [ ! -e "$LAB/r24.ready" ] || break; sleep .05; done
+  kill -KILL "$victim" 2>/dev/null
+  wait "$victim" 2>/dev/null || :
+  for i in $(seq 1 100); do [ ! -e "$LAB/closed" ] || break; sleep .05; done
+  [ -f "$LAB/r24.ready" ] && [ -f "$LAB/closed" ] &&
+    ok "R24 output closed before the reviewer exited" || bad "R24 killed ship left the output pipe open"
+  touch "$LAB/release"
+  wait "$reader"
+fi
 # R16: lab/race.sh draws a session's plan from RANDOM in the parent shell: one SEED, one plan (bash 3.2 did not advance
 # RANDOM inside $(...), so the same seed gave other plans and the before/after pairs compared other tasks)
 # a vendored copy has no lab/race.sh: nothing to check there

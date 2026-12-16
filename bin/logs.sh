@@ -10,30 +10,28 @@ ps_mode=off
 ps_outcome=merged
 ps_tmp=
 ps_writer=
+ps_redirect=
 log_event() {
   [ -n "$ps_run" ] || return 0
-  perl "$ps_here/logs.pl" event "$ps_common" "$ps_run" "$@" 7>&- 9>&- ||
+  perl "$ps_here/logs.pl" event "$ps_common" "$ps_run" "$@" 3>&- 4>&- 5>&- 7>&- 9>&- ||
     echo "polyship: warning: cannot record $1 for ${ps_run##*-}" >&2
 }
 log_begin() {
   local cmd=$1 mode=${POLYSHIP_LOG_MODE:-off} ver=${POLYSHIP_RELEASE:-dev} wt
   unset POLYSHIP_LOG_MODE POLYSHIP_RELEASE
-  [ "$cmd" = ship ] || [ "$mode" != off ] || return 0
   wt=$(git rev-parse --absolute-git-dir) || return 1
-  if [ "$cmd" = merge ] && [ -n "${POLYSHIP_PARENT_RUN:-}" ]; then
+  if [ "$cmd" = merge ] && [ "$mode" != off ] && [ -n "${POLYSHIP_PARENT_RUN:-}" ]; then
     ps_run=$POLYSHIP_PARENT_RUN
     unset POLYSHIP_PARENT_RUN
   fi
-  if [ -z "$ps_run" ] || [ "$mode" = full ]; then
-    if ! ps_tmp=$(mktemp -d "$wt/.polyship.XXXXXXXX"); then
-      echo "polyship: warning: cannot create private output directory" >&2
-      [ "$cmd" = merge ] && return 0
-      return 1
-    fi
-    # Also protect the latest-only files when there is no archive.
-    exec 7>"$ps_tmp/owner"
-    perl "$ps_here/logs.pl" scratch "$wt" || echo "polyship: warning: cannot clean old temporary files" >&2
+  # The status channel also needs a private directory with archiving off.
+  if ! ps_tmp=$(mktemp -d "$wt/.polyship.XXXXXXXX"); then
+    echo "polyship: warning: cannot create private output directory" >&2
+    [ "$cmd" = merge ] && return 0
+    return 1
   fi
+  exec 7>"$ps_tmp/owner"
+  perl "$ps_here/logs.pl" scratch "$wt" || echo "polyship: warning: cannot clean old temporary files" >&2
   [ "$mode" != off ] || return 0
   ps_mode=$mode
   ps_common=$(git rev-parse --path-format=absolute --git-common-dir) || return 0
@@ -57,7 +55,7 @@ log_capture() {
   local name=$1
   shift
   [ -z "$ps_full" ] || set -- "$@" "$ps_full/$name.log"
-  if [ "$#" -gt 0 ]; then
+  if [ -n "$ps_tmp" ]; then
     if mkfifo "$ps_tmp/out" "$ps_tmp/err" "$ps_tmp/end" "$ps_tmp/ready"; then
       # Open both ends until the reader confirms startup. A failed reader
       # cannot strand the parent in a blocking FIFO open.
@@ -66,7 +64,11 @@ log_capture() {
       ps_writer=$!
       local ready
       if read -r -t 5 ready <&9 && [ "$ready" = ready ]; then
-        exec 3>&1 4>&2 >"$ps_tmp/out" 2>"$ps_tmp/err"
+        # A merge without a transcript only uses the timer. Leave its TTY intact.
+        if [ "$#" -gt 0 ]; then
+          exec 3>&1 4>&2 >"$ps_tmp/out" 2>"$ps_tmp/err"
+          ps_redirect=1
+        fi
       else
         kill "$ps_writer" 2>/dev/null || :
         ps_writer=
@@ -80,9 +82,12 @@ log_capture() {
     echo "polyship: run ${ps_run##*-} ($ps_mode)  $ps_run" >&2
   fi
 }
+log_wait() {
+  [ -z "$ps_writer" ] || printf '%s\n' "$1" >&5 || :
+}
 log_finish() {
   if [ -n "$ps_writer" ]; then
-    exec 1>&3 2>&4 3>&- 4>&-
+    if [ -n "$ps_redirect" ]; then exec 1>&3 2>&4 3>&- 4>&-; fi
     echo 'done' >&5
     exec 5>&-
     wait "$ps_writer" || echo "polyship: warning: incomplete output log" >&2

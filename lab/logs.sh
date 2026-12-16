@@ -346,3 +346,59 @@ grep -q 'warning: cannot capture output' "$lab/nowriter"
 git cat-file -e main:no_capture
 grep -q '^0 ' "$(git -C "$lab/no_capture" rev-parse --absolute-git-dir)/ship-result"
 echo 'PASS capture startup failure preserves the merge and result'
+
+# Speed up only this fixture's clock. The public CLI has no timer setting.
+cp -R "${P%/*}" "$lab/fast"
+sed 's/my \$minute = 60;/my $minute = 1;/' "${P%/*}/logs.pl" >"$lab/fast/logs.pl"
+fast="$lab/fast/polyship"
+new_branch ticks
+cat >"$lab/quiet" <<'AGENT'
+#!/bin/sh
+cat >/dev/null
+for i in $(seq 1 150); do [ ! -e "$ROOT/reviewed" ] || break; sleep .1; done
+echo REVIEW OK
+AGENT
+chmod +x "$lab/quiet"
+"$fast" ship -C "$lab/ticks" -o logs=full -o agent="$lab/quiet" \
+  -o 'test=for i in $(seq 1 150); do [ ! -e "$ROOT/tested" ] || break; sleep .1; done; echo marker' \
+  -o 'prepare=for i in $(seq 1 150); do [ ! -e "$ROOT/prepared" ] || break; sleep .1; done' \
+  >"$lab/ticks.stdout" 2>"$lab/ticks.out" &
+ship_pid=$!
+wait_marker "$lab/ticks.out" '^ship: waiting for review (2m)$'
+touch "$lab/reviewed"
+wait_marker "$lab/ticks.out" '^ship: waiting for tests (1m)$'
+touch "$lab/tested"
+wait_marker "$lab/ticks.out" '^merge: waiting for preparation (1m)$'
+touch "$lab/prepared"
+wait "$ship_pid"
+dir=$("$P" logs -C "$lab/ticks" --path)
+grep -q '^ship: waiting for tests (1m)$' "$dir/ship.log"
+grep -q '^merge: waiting for preparation (1m)$' "$dir/merge.log"
+[ "$(cat "$dir/review.log")" = 'REVIEW OK' ]
+[ "$(cat "$dir/tests.log")" = marker ]
+if grep -E 'waiting for .+ \([0-9]+m\)' "$lab/ticks.stdout" .git/polyship/logs/polyship.log ||
+   grep -q '^ship: waiting for merge' "$lab/ticks.out"; then exit 1; fi
+tail -1 "$lab/ticks.stdout" | grep -q '^ship: time:'
+git cat-file -e main:ticks
+echo 'PASS per-stage heartbeats reach stderr and transcripts, never verdicts, tests or the journal'
+
+# A standalone merge has no transcript by default. Wait behind a real lock
+# holder with archiving off, then fail preparation without changing main.
+new_branch queued
+new_branch holder
+"$fast" merge -C "$lab/holder" -o logs=off \
+  -o 'prepare=for i in $(seq 1 150); do [ ! -e "$ROOT/unlock" ] || break; sleep .1; done; false' \
+  >"$lab/holder.out" 2>&1 &
+holder=$!
+wait_marker "$lab/holder.out" '^merge: waiting for preparation (1m)$'
+"$fast" merge -C "$lab/queued" -o prepare=false >"$lab/queued.out" 2>&1 &
+waiter=$!
+wait_marker "$lab/queued.out" '^merge: waiting for the merge lock (1m)$'
+touch "$lab/unlock"
+rc=0; wait "$holder" || rc=$?
+[ "$rc" = 1 ]
+rc=0; wait "$waiter" || rc=$?
+[ "$rc" = 1 ]
+grep -q 'got the merge lock' "$lab/queued.out"
+grep -q 'MERGE_PREPARE failed' "$lab/queued.out"
+echo 'PASS queue wait and preparation report with summary and off, preserving exit codes'
