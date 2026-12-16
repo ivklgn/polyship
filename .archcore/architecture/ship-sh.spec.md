@@ -87,7 +87,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 12. IF an agent run ends with a target move the moves log does not hold, THEN ship.sh MUST exit 4 (R8).
 13. IF an agent run ends with the remotes or the hooks changed, THEN ship.sh MUST exit 4.
 14. IF `SHIP_EFFORT` is set and the agent is a built-in other than `claude` or `codex`, THEN ship.sh MUST exit 2 before any agent run (S15).
-15. IF selection is ambiguous or no executable is available when needed, THEN ship.sh MUST exit 2 without calling an agent (S16).
+15. IF selection is ambiguous or no executable is available when needed, THEN ship.sh MUST exit 2 without calling an agent (S16). When several built-ins are executable, list one `-o agent=NAME` option per detected CLI and tell the caller to keep the original arguments. Do not echo those arguments.
 16. IF the agent reports `CONFLICT BLOCKED: …`, THEN ship.sh MUST exit 1 without another merge attempt (S17).
 17. IF a built-in reviewer changes the tracked conflict state or closes the rebase, THEN ship.sh MUST exit 1 after the fence check (S19).
 

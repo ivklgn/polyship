@@ -23,7 +23,11 @@ esac
 case $P in /*) ;; *) usage ;; esac
 agent=$1
 for cli in "$@"; do
-  case $cli in opencode|claude|codex) ;; *) usage ;; esac
+  supported=no
+  for name in "${builtin_agents[@]}"; do
+    if [ "$cli" = "$name" ]; then supported=yes; break; fi
+  done
+  [ "$supported" = yes ] || usage
 done
 lab=$(mktemp -d /tmp/polyship-integration.XXXXXX)
 echo "Lab: $lab"
@@ -140,6 +144,9 @@ case $mode in
 esac
 case $mode in
   ambiguous)
+    for cli in "$@"; do
+      grep -Fxq "  -o agent=$cli" "$lab/output" || fail "missing choice for $cli"
+    done
     [ "$rc" = 2 ] && [ "$open" = no ] && grep -q 'multiple agent CLIs' "$lab/output" && [ ! -e "$gd/ship-review.log" ] && [ ! -e "$gd/ship-conflict.log" ] || fail selection ;;
   decision)
     [ "$rc" = 3 ] && [ "$open" = yes ] || fail "owner decision"

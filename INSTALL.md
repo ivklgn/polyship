@@ -8,7 +8,8 @@ Work in order. Stop on a failed check and report the command and error. Respect 
 
 - Check `git status`, existing agent instructions, `.config/wt.toml`, lockfiles and CI. Preserve existing hooks and instructions. Keep unrelated changes out of the setup commit.
 - Find the target branch, the install command for a fresh worktree and the test command that must pass before a merge. Prefer the commands CI actually uses.
-- Identify which supported CLIs are on `PATH` in the shipping environment (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). Use an existing project choice. If several are available and the project has no preference, use the current agent’s CLI when its provider is already approved for review. Otherwise ask the owner which CLI may review this code. If none is present, ask for a CLI or an explicit adapter. Do not install a provider or disable review on the owner's behalf.
+- Check the project's shipping command and instructions for a required reviewer. Keep that choice even if only one CLI is installed locally. If the required CLI or adapter is missing, report it and stop. Never silently switch providers.
+- Check which supported CLIs are executable on `PATH` where shipping runs (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). If the project leaves the choice open, respect the user's preference for this project. Otherwise let Polyship use a sole CLI, ask which one to use if there are several, or ask for a CLI or adapter if none is available. Do not install a provider or disable review to finish setup.
 - Check which provider the CLI will use and whether the project allows sending code there. A CLI can use a remote model even without a login. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
 - Keep merges local unless the owner requests pushes. If new worktrees start from `origin/main`, explain that they will miss local merges until someone pushes.
 
@@ -73,6 +74,12 @@ Append or update this section in the instructions the project's agents read (`AG
 - Work in a task worktree. Never commit, merge or reset on `main`.
 - Commit your changes and explain why in the commit message.
 - Run `polyship ship` in the foreground from the clean worktree. Do not pipe it.
+- Use the project's required reviewer. If none is required, use the user's
+  choice for this project. Add `-o agent=NAME` with that CLI's name and keep
+  all other arguments. If the chosen CLI is missing, stop and report it.
+- Without a preference, Polyship selects a sole CLI. If it reports multiple
+  CLIs, ask which one may review the code and retry with that option.
+  Never guess or disable review to bypass this error.
 - Exit 0 means merged locally. Only then report success. Do not push.
 - Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
   fix it and commit. For `CONFLICT FIX`, read both commits and resolve the files.
@@ -84,19 +91,21 @@ Append or update this section in the instructions the project's agents read (`AG
   rebase open. For other errors, report the code and reason. Never raise permissions.
 ```
 
-Use the exact command agents should run. Options go on the command line, with no Polyship settings file.
+Choose what belongs in the shared instructions.
+
+- **Shared reviewer.** Put the actual option (for example, `-o agent=codex`) in the project command, even on machines with one CLI. If a script already holds the command, update it once and reference it in the instructions.
+- **Individual choice.** Keep the multiple-CLI instruction above. Leave personal choices out of shared files. Show the user their exact command with the chosen option in the setup report.
 
 | When | Add to `polyship ship` |
 | --- | --- |
 | The target differs from Worktrunk's default or it cannot infer one | `-o target=develop` (use the actual branch) |
 | The owner wants direct pushes | `-o push=origin` and update the local-only instruction |
-| More than one supported CLI is installed, or the project specifies a reviewer | `-o agent=NAME` (use the selected name) |
 | The project has a review checklist | `-o review_how='against docs/review-checklist.md'` |
 | Another stage already reviewed the branch | `-o review=off` (also omit `-o agent` to avoid all reviewer calls) |
 
-If exactly one supported CLI is installed, `polyship ship` can select it automatically. Leave model and effort to the CLI unless the owner requests overrides. Its settings determine cost. Run `polyship config` with the same options and check that each override shows `flag`. This prints settings without starting the agent or verifying access.
+Leave model and effort to the CLI unless the owner requests overrides. Its settings determine cost. Run `polyship config` with the same options and check that each override shows `flag`. This prints settings without starting the agent or verifying access.
 
-Commit only the hooks and instructions. Verify the commit and a clean working tree before creating the test worktree.
+Commit only the hooks, instructions and any change to the existing shipping command. Verify the commit and a clean working tree before creating the test worktree.
 
 ## 5. Verify with a local merge
 
