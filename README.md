@@ -2,7 +2,7 @@
 
 **A local merge queue for coding agents.** Each agent works in its own Git worktree of the same clone. When the task is done, it commits and runs `polyship ship`.
 
-[**Example**](example/) · [Quick start](#quick-start) · [Agent setup](INSTALL.md) · [CLI](docs/reference.md)
+[**Example**](example/) · [Quick start](#quick-start) · [Install or update](#install-or-update) · [Agent setup](INSTALL.md) · [CLI](docs/reference.md)
 
 ![Claude Code, Codex and OpenCode send their branches to Polyship for review and tests. Passing branches merge into main one at a time.](docs/queue.svg)
 
@@ -30,16 +30,40 @@ Follow https://raw.githubusercontent.com/ivklgn/polyship/main/INSTALL.md
 
 **Use trusted repositories only.** Polyship runs your project hooks. Check which provider will receive your code. The reviewer only needs read access. The agent working on the task makes the edits.
 
-<details>
-<summary><strong>Set up by hand</strong> · macOS or Linux</summary>
+## Install or update
 
-You need Bash 3.2+, Git 2.40+, Perl, Worktrunk 0.80+ and a configured [agent CLI](docs/reference.md#choose-the-agent).
+On macOS or Linux, use the same command for the first install and every update.
+You need Bash 3.2+, Git 2.40+, Perl, curl, tar, shasum or sha256sum, and [Worktrunk](https://worktrunk.dev) 0.80+.
+For review, configure an [agent CLI](docs/reference.md#choose-the-agent).
+If you use Homebrew and need Worktrunk, run `brew install worktrunk && wt config shell install`.
 
 ```sh
-brew install worktrunk && wt config shell install  # if wt is missing
-curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | sh
-polyship --version
+export PATH="$HOME/.local/bin:$PATH"
+(
+  set -e
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh -o "$installer"
+  sh "$installer"
+  command -v polyship
+  polyship --version
+)
 ```
+
+Check that the printed version matches the [latest release](https://github.com/ivklgn/polyship/releases/latest).
+If needed, add the `export PATH` line to `~/.zshrc` for zsh or `~/.bashrc` for interactive Bash.
+Make sure your agent sees the same command. Run `polyship check` to test the installation in temporary
+repositories. Allow several minutes.
+
+**Roll back or pin a version.** Replace `sh "$installer"` above with
+`POLYSHIP_VERSION=v0.6.1 sh "$installer"` for that release. The next install without a pin picks the latest again.
+
+One install serves all your projects. Updating switches the command and keeps older versions for running tasks.
+It leaves project files alone. Review the [Shipping instructions](#tell-your-agents) after an update and
+keep your project's reviewer, tests and push policy. [Custom paths and troubleshooting](docs/reference.md#installation)
+
+<details>
+<summary><strong>Set up a project by hand</strong></summary>
 
 Add your commands to `.config/wt.toml`. This example uses npm. [See other stacks](docs/reference.md#project-hooks).
 
