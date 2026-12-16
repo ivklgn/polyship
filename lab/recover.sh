@@ -10,7 +10,7 @@
 #       staged work there (a soft reset, a staged file) must survive.
 #   R3  two sessions make the same change; the second rebase drops its commit as already applied. That is a merge,
 #       not a loss: exit 0, not 5.
-#   R4  a pre-merge hook that exits 5 (pytest: no tests collected) is a red merge, not lost commits: exit 1.
+#   R4  a pre-merge hook that exits 5 (pytest: no tests collected) must never signal lost commits.
 #   R4b the same hook before the queue: the final two lines name the exit code and the worktree test log.
 #   R5  a git command killed while it held index.lock (in the branch's worktree or in the target's checkout): an
 #       old lock is removed and the merge lands; a fresh one (a command may still run) stops with exit 1 and a reason.
@@ -149,11 +149,36 @@ rc=0; (cd "$LAB/r.s2" && "$BIN/merge.sh" > "$LAB/r3.log" 2>&1) || rc=$?
 
 # --- R4 ----------------------------------------------------------------------------------------------
 repo; branch s1
-mkdir -p "$LAB/r/.config"; printf '[pre-merge]\nsuite = "exit 5"\n' > "$LAB/r/.config/wt.toml"; git -C "$LAB/r" add .config; git -C "$LAB/r" commit -qm "hook that exits 5"
+mkdir -p "$LAB/r/.config"; printf '[pre-merge]\nsuite = "echo r4-hook-ran; exit 5"\n' > "$LAB/r/.config/wt.toml"; git -C "$LAB/r" add .config; git -C "$LAB/r" commit -qm "hook that exits 5"
 git -C "$LAB/r.s1" rebase -q "$T"; (cd "$LAB/r" && wt config approvals add --yes >/dev/null 2>&1)
 echo s1 > "$LAB/r.s1/j.txt"; git -C "$LAB/r.s1" add j.txt; git -C "$LAB/r.s1" commit -qm "s1: new file"
-rc=0; (cd "$LAB/r.s1" && "$BIN/merge.sh" > "$LAB/r4.log" 2>&1) || rc=$?
-[ $rc = 1 ] && ! git -C "$LAB/r" cat-file -e "$T:j.txt" 2>/dev/null && ok "R4 a pre-merge hook's exit 5 is exit 1, the target unmoved" || bad "R4 merge.sh exit $rc for a hook that exits 5 (want 1; 5 means lost commits)"
+# Record the actual wt status. Older wt forwards the hook's 5, whereas
+# wt 0.85.1 reports 4 for any failing hook. Only wt's 5 is reserved here.
+before=$(git rev-parse "$T")
+mkdir -p "$LAB/r4-bin"; rm -f "$LAB/r4-status"
+cat > "$LAB/r4-bin/wt" <<'WT'
+#!/bin/sh
+if [ "$1" != merge ]; then exec "$REAL_WT" "$@"; fi
+"$REAL_WT" "$@"
+code=$?
+echo "$code" > "$R4_STATUS"
+exit "$code"
+WT
+chmod +x "$LAB/r4-bin/wt"
+realwt=$(command -v wt)
+rc=0; (cd "$LAB/r.s1" && REAL_WT="$realwt" R4_STATUS="$LAB/r4-status" PATH="$LAB/r4-bin:$PATH" "$BIN/merge.sh" > "$LAB/r4.log" 2>&1) || rc=$?
+wt_rc=$(cat "$LAB/r4-status")
+case $wt_rc in 5) expected=1 ;; 4) expected=4 ;; *) expected=unexpected ;; esac
+[ "$rc" = "$expected" ] && grep -q r4-hook-ran "$LAB/r4.log" && [ "$(git rev-parse "$T")" = "$before" ] &&
+  ok "R4 hook exit 5: wt $wt_rc, merge.sh $rc, target unmoved" || bad "R4 hook exit 5: wt $wt_rc, merge.sh $rc ($(tail -3 "$LAB/r4.log"))"
+# Exercise the reserved status even on versions that hide the hook's code.
+printf '#!/bin/sh\n[ "$1" = merge ] || exit 99\nexit 5\n' > "$LAB/r4-bin/wt"
+rc=0; (cd "$LAB/r.s1" && MERGE_TARGET="$T" PATH="$LAB/r4-bin:$PATH" "$BIN/merge.sh" > "$LAB/r4-reserved.log" 2>&1) || rc=$?
+[ "$rc" = 1 ] && [ "$(git rev-parse "$T")" = "$before" ] &&
+  ok "R4 wt exit 5 always becomes 1" || bad "R4 wt exit 5 returned $rc"
+rc=0; (cd "$LAB/r.s1" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r4-locked.log" 2>&1) || rc=$?
+[ "$rc" = 1 ] && grep -q r4-hook-ran "$LAB/r4-locked.log" && [ "$(git rev-parse "$T")" = "$before" ] &&
+  ok "R4 ship reports a failed locked hook as exit 1" || bad "R4 locked hook: ship exit $rc ($(tail -3 "$LAB/r4-locked.log"))"
 rc=0; (cd "$LAB/r.s1" && POLYSHIP_LOG_MODE=summary SHIP_REVIEW=0 SHIP_TEST= "$BIN/ship.sh" > "$LAB/r4b.log" 2>&1) || rc=$?
 gd=$(git -C "$LAB/r.s1" rev-parse --absolute-git-dir)
 [ "$rc" = 1 ] && [ -s "$gd/ship-test.log" ] && tail -2 "$LAB/r4b.log" | grep -F 'ship: exit 1' | grep -Fq "$gd/ship-test.log" &&
