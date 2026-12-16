@@ -21,7 +21,7 @@ app/
 test = "sh test.sh"
 ```
 
-**[AGENTS.md](app/AGENTS.md)** tells the agent that wrote the code to run `polyship ship`. If the reviewer finds an issue, the same agent fixes it, commits and tries again. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists. With multiple CLIs on your machine, [choose the reviewer](../docs/reference.md#choose-the-agent) in that command.
+**[AGENTS.md](app/AGENTS.md)** tells the agent that wrote the code to run `polyship ship`. If the reviewer finds an issue, the same agent fixes it, commits and tries again. For Claude Code put the same section in `CLAUDE.md`. Append it if the file already exists. If the project requires a [specific reviewer](../docs/reference.md#choose-the-agent), include it in the command. Otherwise the template lets each developer choose.
 
 The CLI lives on the machine. There is no `polyship/` directory, copied merge script or CI workflow in the app. Logs and locks stay in Git's metadata. By default nothing is pushed.
 

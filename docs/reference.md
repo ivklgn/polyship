@@ -94,7 +94,13 @@ polyship ship -o agent=claude
 ```
 
 Check the CLI's provider and model before running it on private code. A CLI can use a remote model
-without a login. Pin the reviewer in the shipping command if the tools on `PATH` vary across machines.
+without a login. If the project requires a specific reviewer, include it in the shared shipping
+command even when only one CLI is installed. A missing reviewer stops the run without a fallback.
+
+If each developer chooses a reviewer, leave personal choices out of the shared command.
+When Polyship reports multiple CLIs, append one of the listed options to the original command.
+For example, if you chose Codex for a branch targeting `develop`, retry with
+`polyship ship -o target=develop -o agent=codex`. Polyship does not save this choice.
 
 **The reviewer needs read access.** Polyship asks it to inspect the branch and give advice.
 The person or agent running `ship` needs write access to the worktree and its Git directory.
@@ -145,7 +151,7 @@ agent. These options apply to review and conflicts. Each omitted setting stays w
 
 **Upgrading from v0.4.0?** Check your CLI's model, cost and access settings before the first run.
 Polyship used to choose a reviewer, set model or effort defaults and bypass permission prompts.
-If you have multiple CLIs, add `-o agent=NAME` to the shipping command in your project instructions.
+With multiple CLIs, add `-o agent=NAME` to your command or follow the [shipping template](../README.md#tell-your-agents).
 
 ### Connect another CLI
 

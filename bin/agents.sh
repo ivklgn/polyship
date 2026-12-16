@@ -17,7 +17,11 @@ detect_agent() {
   case ${#found[@]} in
     1) printf '%s\n' "${found[0]}" ;;
     0) echo "ship: no supported agent CLI on PATH. Install one or select an adapter with -o agent=NAME." >&2; return 2 ;;
-    *) echo "ship: multiple agent CLIs on PATH (${found[*]}). Choose one with -o agent=NAME." >&2; return 2 ;;
+    *)
+      echo "ship: multiple agent CLIs on PATH. Use the project's reviewer or ask the user which CLI to use." >&2
+      echo "Repeat the original command with one of these options added:" >&2
+      printf '  -o agent=%s\n' "${found[@]}" >&2
+      return 2 ;;
   esac
 }
 

@@ -59,7 +59,7 @@ Review the hooks before approving them with `wt config approvals add --yes`. Com
 
 Copy this into `AGENTS.md` or `CLAUDE.md`. Replace `main` if your default branch differs.
 
-With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship uses it automatically. With several, set the reviewer once in the instructions below. For example, use `polyship ship -o agent=opencode`.
+If everyone uses the same [reviewer](docs/reference.md#choose-the-agent), put it in the command below, for example `polyship ship -o agent=opencode`. Otherwise keep the template. Polyship selects a sole supported CLI automatically.
 
 ```markdown
 ## Shipping
@@ -67,6 +67,12 @@ With one [supported CLI](docs/reference.md#choose-the-agent) on `PATH`, Polyship
 - Work in a task worktree. Never commit, merge or reset on `main`.
 - Commit your changes and explain why in the commit message.
 - Run `polyship ship` in the foreground from the clean worktree. Do not pipe it.
+- Use the project's required reviewer. If none is required, use the user's
+  choice for this project. Add `-o agent=NAME` with that CLI's name and keep
+  all other arguments. If the chosen CLI is missing, stop and report it.
+- Without a preference, Polyship selects a sole CLI. If it reports multiple
+  CLIs, ask which one may review the code and retry with that option.
+  Never guess or disable review to bypass this error.
 - Exit 0 means merged locally. Only then report success. Do not push.
 - Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
   fix it and commit. For `CONFLICT FIX`, read both commits and resolve the files.

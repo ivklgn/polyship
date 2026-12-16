@@ -350,12 +350,18 @@ auto_ship
 ' && ok "S16 history records the selected CLI and no overrides" || bad "S16 review history"
 rm -f "$AUTO_CALLS"
 ln -s "$LAB/bin/codex" "$LAB/auto/codex"
-auto_ship
-[ "$rc" = 2 ] && grep -q 'codex.*opencode.*-o agent=' "$LAB/out" && [ ! -f "$AUTO_CALLS" ] && [ "$(calls)" = 0 ] && unmoved &&
-  ok "S16 multiple CLIs: list choices, call none" || bad "S16 ambiguous: exit $rc ($(cat "$LAB/out"))"
+auto_ship -o 'review_how=private checklist'
+[ "$rc" = 2 ] && grep -q 'multiple agent CLIs' "$LAB/out" &&
+  [ "$(grep -E '^  -o agent=' "$LAB/out")" = "$(printf '  -o agent=codex\n  -o agent=opencode')" ] &&
+  ! grep -q 'private checklist' "$LAB/out" && [ ! -f "$AUTO_CALLS" ] && [ "$(calls)" = 0 ] && unmoved &&
+  ok "S16 multiple CLIs: show only installed choices, call none" || bad "S16 ambiguous: exit $rc ($(cat "$LAB/out"))"
 auto_ship -o agent=claude
 [ "$rc" = 2 ] && grep -q 'claude is not on PATH' "$LAB/out" && [ ! -f "$AUTO_CALLS" ] && [ "$(calls)" = 0 ] &&
   ok "S16 missing explicit CLI: no fallback" || bad "S16 missing: exit $rc ($(cat "$LAB/out"))"
+auto_ship -o 'review_how=private checklist' -o agent=opencode
+[ "$rc" = 1 ] && grep -q "tests are red" "$LAB/out" && [ "$(cat "$AUTO_CALLS")" = "run --standalone" ] &&
+  [ "$(calls)" = 0 ] && unmoved &&
+  ok "S16 retry with one listed option runs only that CLI and keeps the test" || bad "S16 retry: exit $rc ($(cat "$LAB/out"))"
 conflict
 rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o review=off > "$LAB/out" 2>&1 || rc=$?
 [ "$rc" = 6 ] && unmoved && open && [ "$(calls)" = 0 ] && grep -q 'rebase left open' "$LAB/out" &&

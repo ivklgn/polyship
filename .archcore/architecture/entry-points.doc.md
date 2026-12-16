@@ -21,7 +21,7 @@ Every entry point is a shell command; the scripts of `bin/` and the lab stands r
 - `@lab/lock.sh` — CLI. Lock checks T1–T6 against a stub `wt`; a regression guard.
 - `@lab/polyship-checks.sh` — checks P1–P9 exercise packaging, installation, CLI flags and history in a throwaway HOME.
 - `@lab/ship-checks.sh` — checks S1–S17 exercise ship decisions, CLI adapters and permission failures with stubs.
-- `@lab/agent-integration.sh` — manual CLI integration checks with real OpenCode, Claude Code or Codex in temporary repositories. A scripted caller verifies advice, commits fixes or finishes a rebase and retries. Also tests owner decisions and CLI selection.
+- `@lab/agent-integration.sh` — manual CLI integration checks with any installed built-in CLI in temporary repositories. A scripted caller verifies advice, commits fixes or finishes a rebase and retries. Also tests owner decisions and CLI selection.
 - `@lab/recover.sh` — replays known failures on `main`, `master` and a custom `MERGE_TARGET`, including denied Git writes.
 - `@lab/replay.sh` — CLI. `replay.sh <repo> <back-merge-sha>`: one real conflict through ship.sh with a reviewer. Built-ins return advice and a custom resolver may complete the rebase.
 - `@lab/merge-race.sh` — CLI. Six fixed scenarios on a throwaway repository; the original acceptance stand.
