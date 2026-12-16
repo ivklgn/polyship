@@ -262,6 +262,11 @@ It translates a `5` from Worktrunk to `1` so that only missing commits can cause
 
 ## Logs
 
+During a long stage, `ship` and `merge` print the wait time to stderr once a minute,
+even with `-o logs=off`. For example, `ship: waiting for review (2m)` means Polyship
+is still waiting for a verdict. The reviewer may be idle. The timer restarts for
+each stage, including the wait for the merge lock.
+
 After a failure, copy the run ID printed by `polyship ship` or `polyship merge`. In any worktree of
 the same repository, run the following commands. Replace `a7f3c912` with the ID you copied.
 

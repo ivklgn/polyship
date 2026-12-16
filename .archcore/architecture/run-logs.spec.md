@@ -29,6 +29,8 @@ People and agents need to find the right attempt after a retry, a concurrent shi
 9. WHEN history runs, it MUST distinguish active, interrupted and finished runs.
 10. WHEN pruning, the recorder MUST preserve active runs and unrelated files.
 11. WHEN a run starts and finishes, the recorder MUST identify the archived run in terminal diagnostics.
+12. WHILE ship or merge waits on a stage, the output writer MUST report the stage and elapsed whole minutes on stderr every 60 seconds in all archive modes. Each stage starts its own timer. During a merge round only merge reports the wait.
+13. Status lines MUST stay out of agent verdicts, raw test output and the summary journal. The timer MUST stop when its owner exits, including when a reviewer outlives a killed ship (R24).
 
 ## Constraints & Invariants
 

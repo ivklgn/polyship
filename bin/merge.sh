@@ -29,6 +29,7 @@ log_capture merge
 ps_pending_owned=
 finish_merge() {
   local code=$?
+  log_wait ""
   if [ -n "${ps_pending_owned:-}" ]; then rm -f "$ps_pending"; fi
   exec 9>&-
   [ -z "$ps_command" ] || log_event report
@@ -47,11 +48,13 @@ if ! perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; exit(flock($
   echo "merge: waiting for the merge lock, held by: $(cat "$ps_lock" 2>/dev/null)" >&2
   ps_waited=1
   ps_wait_start=$SECONDS
-  perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; flock($f, LOCK_EX) or die "flock: $!"'
+  log_wait "merge: waiting for the merge lock"
+  perl -MFcntl=:flock -e 'open(my $f, ">&=9") or die "fd 9: $!"; flock($f, LOCK_EX) or die "flock: $!"' 3>&- 4>&- 5>&- 7>&-
   echo "merge: got the merge lock after $((SECONDS - ps_wait_start)) s" >&2   # the queue's share of a slow ship, in the log
 fi
 printf 'pid %s, worktree %s, since %s\n' $$ "$PWD" "$(date '+%F %T')" > "$ps_lock"
 ev lock-taken
+log_wait "merge: holding the merge lock"
 log_event lock.acquired "$ps_waited"
 
 # A wt merge killed between moving the target and syncing the target's checkout leaves that checkout's index
@@ -95,7 +98,10 @@ record_tip
 # Hooks must not inherit the log streams, stop signal, run lock or merge lock (lab/lock.sh T6).
 # ponytail: wt runs hooks in their own process group, so a SIGKILL of this merge leaves its pre-merge suite running
 # next to the next holder's (lab/race.sh, overlap-orphan); main stays safe, the cost is two suites at once.
-[ -z "${MERGE_PREPARE:-}" ] || sh -c "$MERGE_PREPARE" 3>&- 4>&- 5>&- 7>&- 9>&- || { echo "merge: MERGE_PREPARE failed: $MERGE_PREPARE" >&2; ev merge-done '"rc":1'; exit 1; }
+if [ -n "${MERGE_PREPARE:-}" ]; then
+  log_wait "merge: waiting for preparation"
+  sh -c "$MERGE_PREPARE" 3>&- 4>&- 5>&- 7>&- 9>&- || { echo "merge: MERGE_PREPARE failed: $MERGE_PREPARE" >&2; ev merge-done '"rc":1'; exit 1; }
+fi
 ps_moves="$ps_git_common/wt-merge.moves"
 # A merge.sh SIGKILLed after wt merge moved the target and before it wrote the move (and pushed it) leaves a move no
 # fence knows; with MERGE_PUSH every later merge then stopped with 2 (R19i, lab/race.sh PUSH=1). Before wt merge the
@@ -116,9 +122,14 @@ ps_pending_owned=1   # every exit but a kill: a pending record outlives only a k
 # machine pushed meanwhile) puts the target back and merges again on top (R19c); any other refusal puts it back, exit 1
 # (R19f). A local commit on the target that no merge.sh made is the owner's: never published here, exit 2 (R19d).
 ps_remote_ref=${MERGE_PUSH:+refs/remotes/$MERGE_PUSH/$ps_target}
-fetch_target() { GIT_TERMINAL_PROMPT=0 git fetch -q "$MERGE_PUSH" "+refs/heads/$ps_target:$ps_remote_ref" 3>&- 4>&- 5>&- 7>&- 9>&- ||
+fetch_target() {
+  log_wait "merge: waiting for git fetch"
+  GIT_TERMINAL_PROMPT=0 git fetch -q "$MERGE_PUSH" "+refs/heads/$ps_target:$ps_remote_ref" 3>&- 4>&- 5>&- 7>&- 9>&- ||
   { echo "merge: git fetch $MERGE_PUSH $ps_target failed (offline, no rights?); nothing merged" >&2; ev merge-done '"rc":1'; exit 1; }; }
-push_target() { GIT_TERMINAL_PROMPT=0 git push -q "$MERGE_PUSH" "$1:refs/heads/$ps_target" 3>&- 4>&- 5>&- 7>&- 9>&-; }
+push_target() {
+  log_wait "merge: waiting for git push"
+  GIT_TERMINAL_PROMPT=0 git push -q "$MERGE_PUSH" "$1:refs/heads/$ps_target" 3>&- 4>&- 5>&- 7>&- 9>&-
+}
 move_target() { # <to>: the target and its checkout to <to>, recorded as a move like a merge's (ship.sh's fence, R8)
   local from; from=$(git rev-parse "$ps_target")
   if [ -n "$ps_target_dir" ]; then
@@ -157,6 +168,7 @@ for ps_try in 1 2 3 4 5; do
   # the merge commit's tree is the tested commit's tree, or nothing lands and the ordinary merge below rebases,
   # commits and tests as before.
   ps_rc=1; ps_skipped=
+  log_wait "merge: waiting for wt merge"
   if [ -n "${MERGE_TESTED:-}" ] && [ "$MERGE_TESTED" = "$(git rev-parse HEAD)" ]; then
     ps_rc=0; wt merge --yes --no-remove --no-squash --no-ff --no-hooks --no-commit --no-rebase "$ps_target" "$@" 3>&- 4>&- 5>&- 7>&- 9>&- || ps_rc=$?
     if [ $ps_rc = 0 ]; then ps_skipped=1; echo "merge: the pre-merge hook passed on this commit before the queue; not run again" >&2; ev hook-skipped; log_event gate.reused

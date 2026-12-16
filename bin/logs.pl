@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use Fcntl qw(:DEFAULT :flock O_NOFOLLOW);
 use JSON::PP;
-use Time::HiRes qw(time sleep);
+use Time::HiRes qw(time sleep clock_gettime CLOCK_MONOTONIC);
 use POSIX qw(strftime);
 use Encode qw(decode_utf8 encode_utf8);
 use File::Temp qw(tempfile);
@@ -12,8 +12,8 @@ use IO::Select;
 umask 0077;
 my $json = JSON::PP->new->utf8->canonical;
 my $command = shift;
-# Copy both streams in one process. The parent signals on fd 5 after its
-# final write. Drain queued bytes without waiting for a daemon to close a pipe.
+# The parent sends a status line on fd 5 when a wait begins, an empty line
+# to cancel it and "done" after its final write. EOF also covers SIGKILL.
 if ($command eq 'capture') {
     open(my $out,'<&=3') && open(my $err,'<&=4') && open(my $end,'<&=5') or die "$!\n";
     my $inputs = IO::Select->new($out,$err,$end);
@@ -31,22 +31,48 @@ if ($command eq 'capture') {
     open(my $ready,'>&=9') or die "$!\n";
     print $ready "ready\n" or die "$!\n";
     close $ready or die "$!\n";
-    my $done;
+    my $emit = sub {
+        my ($dst,$buf) = @_;
+        print {$dst} $buf;
+        for my $log (@logs) {
+            print {$log} $buf or warn "polyship: warning: cannot write log: $!\n";
+        }
+    };
+    my $minute = 60;
+    my ($start,$next,$done);
+    my ($control,$status) = ('','');
     my %drained;
-    while (my @ready = $inputs->can_read($done ? 0 : undef)) {
+    while ($inputs->count) {
+        my $delay = $status ? $next - clock_gettime(CLOCK_MONOTONIC) : undef;
+        $delay = 0 if $done || (defined $delay && $delay < 0);
+        my @ready = $inputs->can_read($delay);
+        last if $done && !@ready;
         for my $src (@ready) {
-            if ($src == $end) { $inputs->remove($end); $done=1; next }
             my $n = sysread($src,my $buf,65536);
             defined $n or die "$!\n";
-            if (!$n) { $inputs->remove($src); next }
-            my $dst = $src == $out ? \*STDOUT : \*STDERR;
-            print {$dst} $buf;
-            for my $log (@logs) {
-                print {$log} $buf or warn "polyship: warning: cannot write log: $!\n";
+            if ($src == $end) {
+                $control .= $buf;
+                while ($control =~ s/\A([^\n]*)\n//) {
+                    $status = $1;
+                    $start = clock_gettime(CLOCK_MONOTONIC);
+                    $next = $start + $minute;
+                }
+                if (!$n || $status eq 'done') { $inputs->remove($end); $done=1 }
+                next;
             }
+            if (!$n) { $inputs->remove($src); next }
+            $emit->($src == $out ? \*STDOUT : \*STDERR, $buf);
             # A daemon may keep writing after the parent exits. Allow much
             # more than a pipe's backlog, then stop accepting new output.
             $inputs->remove($src) if $done && ($drained{$src} += $n) >= 16*1024*1024;
+        }
+        # A busy stream must not postpone the timer. Skip missed ticks after a pause.
+        next if $done || !$status;
+        my $now = clock_gettime(CLOCK_MONOTONIC);
+        if ($now >= $next) {
+            my $minutes = int(($now - $start) / $minute);
+            $emit->(\*STDERR, "$status (${minutes}m)\n");
+            $next = $start + ($minutes+1) * $minute;
         }
     }
     exit 0;

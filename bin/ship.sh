@@ -40,6 +40,12 @@ log_capture ship "$ps_tmp/ship.log"
 ps_times=; ps_stage_name=; ps_stage_start=0
 stage() {
   local name=${1:-} ps_status=${2:-0}
+  # merge.sh reports its own lock wait and work under the lock.
+  case $name in
+    merge|'') log_wait "" ;;
+    conflict) log_wait "ship: waiting for conflict advice" ;;
+    *) log_wait "ship: waiting for $name" ;;
+  esac
   case $name in
     review) log_event stage review "$ps_status" "${ps_agent##*/}" "$ps_model" "$ps_effort" ;;
     tests) if [ -n "$ps_run" ]; then
@@ -158,7 +164,11 @@ agent() { # <prompt> <stdout log>
     ship-conflict.log) stage_output "conflict-$ps_round.log" ;;
   esac
   ps_before=$(fence)
-  printf %s "$1" | SHIP_AGENT_RUN="$ps_agent_run" "$ps_adapter" ${agent_args[@]+"${agent_args[@]}"} 3>&- 4>&- 5>&- 7>&- | tee "$ps_stage" 7>&- | tail -20 7>&- || ps_rc=$?
+  # The whole pipeline can outlive this shell. Only the shell owns the
+  # terminal, the status channel and the run lock (R24).
+  printf %s "$1" 3>&- 4>&- 5>&- 7>&- |
+    SHIP_AGENT_RUN="$ps_agent_run" "$ps_adapter" ${agent_args[@]+"${agent_args[@]}"} 3>&- 4>&- 5>&- 7>&- |
+    tee "$ps_stage" 3>&- 4>&- 5>&- 7>&- | tail -20 3>&- 4>&- 5>&- 7>&- || ps_rc=$?
   ps_verdict=$(verdict) || ps_rc=1
   latest_output "$2"
   guard
@@ -179,7 +189,9 @@ guard() {
   if [ "${now#* }" = "${ps_before#* }" ] && ! by_merges "${ps_before%% *}" "${now%% *}"; then
     # a merge.sh may be between its fast-forward and its line in the moves file: wait for its lock, look again under it
     exec 8>>"$(git rev-parse --path-format=absolute --git-common-dir)/wt-merge.lock"
-    perl -MFcntl=:flock -e 'open(my $ps_file, ">&=8") or die "fd 8: $!"; flock($ps_file, LOCK_EX) or die "flock: $!"'
+    log_wait "ship: waiting for the merge lock"
+    perl -MFcntl=:flock -e 'open(my $ps_file, ">&=8") or die "fd 8: $!"; flock($ps_file, LOCK_EX) or die "flock: $!"' 3>&- 4>&- 5>&- 7>&-
+    log_wait ""
     now=$(fence); exec 8>&-
   fi
   if [ "${now#* }" = "${ps_before#* }" ] && by_merges "${ps_before%% *}" "${now%% *}"; then
