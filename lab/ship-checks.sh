@@ -75,6 +75,10 @@ ship "$LAB/r.s1"; [ $rc = 2 ] && unmoved && [ "$(calls)" = 0 ] && ok "S1 dirty t
 git -C "$LAB/r.s1" checkout -q -- s1.txt
 ship "$LAB/r.s1" SHIP_AGENT=gpt; [ $rc = 2 ] && grep -q "unknown SHIP_AGENT=gpt" "$LAB/out" && ok "S1 unknown SHIP_AGENT: exit 2" || bad "S1 unknown SHIP_AGENT: exit $rc"
 
+ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_AGENT=unknown-test-adapter
+[ "$rc" = 2 ] && unmoved && [ "$(calls)" = 0 ] &&
+  ok "S1 reject unknown explicit agent with review off" || bad "S1 unknown agent with review off: $rc"
+
 # --- S2 ----------------------------------------------------------------------------------------------
 repo; git -C "$LAB/r.s1" reset -q --hard main
 ship "$LAB/r.s1"; [ $rc = 0 ] && [ "$(calls)" = 0 ] && grep -q "already on main" "$LAB/out" && ok "S2 already on the target: exit 0, no agent" || bad "S2 already on the target: exit $rc, agent calls $(calls)"
@@ -258,7 +262,9 @@ ship "$LAB/r.s1"
 [ $rc = 0 ] && grep -Eqx 'ship: time: review [0-9]+ s, rebase [0-9]+ s, tests [0-9]+ s, merge [0-9]+ s' "$LAB/out" && ok "S14 a landed run names the time of its review, rebase, tests and merge" || bad "S14 time line: $(grep 'ship: time' "$LAB/out")"
 repo
 ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_TEST='sleep 1; exit 3'
-[ $rc = 1 ] && grep -Eqx 'ship: time: rebase 0 s, tests [1-9][0-9]* s' "$LAB/out" && ok "S14 a run stopped by red tests names their time" || bad "S14 red run: $(grep 'ship: time' "$LAB/out")"
+# Even a fast ancestry check can cross a whole-second boundary in Bash.
+[ "$rc" = 1 ] && unmoved && grep -Eqx 'ship: time: rebase [0-9]+ s, tests [1-9][0-9]* s' "$LAB/out" &&
+  ok "S14 a run stopped by red tests names their time" || bad "S14 red run: exit $rc, $(grep 'ship: time' "$LAB/out")"
 repo
 ship "$LAB/r.s1" STUB_REVIEW='sleep 3; echo REVIEW OK' SHIP_TEST='sleep 1'
 set -- $(sed -n 's/^ship: time: review \([0-9]*\) s, rebase [0-9]* s, tests \([0-9]*\) s, merge [0-9]* s$/\1 \2/p' "$LAB/out")
@@ -311,7 +317,7 @@ rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o "agent=$LAB/eff" -o effort=high -o 
 
 # S16: a closed PATH, so a developer's installed CLIs cannot change the tests or handle a prompt.
 mkdir "$LAB/auto"
-for tool in bash cat git perl dirname sed awk head grep tee date ls shasum tr sh tail rm cut; do
+for tool in bash cat git perl dirname sed awk head grep tee date ls shasum tr sh tail rm cut mktemp mkfifo mv cp ln; do
   ln -s "$(command -v "$tool")" "$LAB/auto/$tool"
 done
 auto_ship() {

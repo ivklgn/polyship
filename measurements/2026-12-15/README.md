@@ -66,3 +66,34 @@ Read the [lock events](caller-lock.jsonl.gz) and [ship events](caller-ship.jsonl
 ```sh
 python3 lab/summary.py measurements/2026-12-15/caller-*.jsonl.gz
 ```
+
+## Review and logging fixes
+
+The [lock](reliability-lock.jsonl.gz) and [ship](reliability-ship.jsonl.gz) runs used
+Debian 13 on arm64, Git 2.47.3, Bash 5.2.37 and Worktrunk 0.80.0. To repeat them, use
+the commands above with `SEED=800`. Both modes ran in four concurrent batches of 25
+seeds each, starting at 800, 825, 850 and 875. The batches shared six CPUs.
+The race exercises the merge flow. `lab/logs.sh` checks the archive separately.
+
+```sh
+python3 lab/summary.py measurements/2026-12-15/reliability-*.jsonl.gz
+```
+
+### Starting with a large history
+
+On macOS, we compared `1c1f77c` and the working tree on an already merged branch.
+We copied a failed `summary` result into 5,000 recent run directories with distinct IDs.
+We timed `polyship ship -o review=off` once alone and then four times in parallel,
+measuring wall time until all four finished. We repeated the experiment in a fresh
+repository. Other tests were running on the same machine. The [raw timings](startup.tsv)
+include a control with no seeded history. In that control, four concurrent starts
+took 0.50–0.55 seconds before and 0.71–0.86 seconds after the change.
+
+| Starts | Before, seconds | After, seconds |
+| --- | --- | --- |
+| One | 2.44, 2.83 | 0.43, 0.64 |
+| Four together | 9.86, 8.79 | 0.71, 0.70 |
+
+Startup still reads directory entries to reserve unique IDs. It skips decoding recent
+summaries during automatic cleanup. Histories with full transcripts need size checks
+and were outside this timing experiment.

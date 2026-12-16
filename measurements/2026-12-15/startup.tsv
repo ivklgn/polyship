@@ -1,0 +1,17 @@
+trial	seeded_summaries	version	parallel_starts	wall_seconds
+1	0	1c1f77c	1	1.409
+1	0	1c1f77c	4	0.502
+1	0	working-tree	1	0.427
+1	0	working-tree	4	0.858
+1	5000	1c1f77c	1	2.437
+1	5000	1c1f77c	4	9.862
+1	5000	working-tree	1	0.428
+1	5000	working-tree	4	0.708
+2	0	1c1f77c	1	0.469
+2	0	1c1f77c	4	0.548
+2	0	working-tree	1	0.579
+2	0	working-tree	4	0.707
+2	5000	1c1f77c	1	2.826
+2	5000	1c1f77c	4	8.792
+2	5000	working-tree	1	0.637
+2	5000	working-tree	4	0.703

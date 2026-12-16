@@ -12,13 +12,13 @@
 #   polyship check                                       the replay tests against this version's scripts
 #   polyship --version
 set -euo pipefail
-self=$(perl -MCwd=abs_path -e 'print abs_path(shift)' "$0")
-bin=$(dirname "$self"); root=$(dirname "$bin")
+ps_self=$(perl -MCwd=abs_path -e 'print abs_path(shift)' "$0")
+ps_bin=$(dirname "$ps_self"); ps_root=$(dirname "$ps_bin")
 
-. "$bin/agents.sh"
+. "$ps_bin/agents.sh"
 
 # key, the variable the scripts read, allowed values
-settings='logs POLYSHIP_LOG_MODE mode
+ps_settings='logs POLYSHIP_LOG_MODE mode
 target MERGE_TARGET branch
 push MERGE_PUSH remote
 prepare MERGE_PREPARE command
@@ -32,66 +32,66 @@ rounds SHIP_ROUNDS number
 stale_index_lock MERGE_STALE_INDEX_LOCK number'
 
 die() { echo "polyship: $*" >&2; exit 2; }
-usage() { sed -n 's/^#   \(polyship\)/\1/p' "$self" >&2; exit 2; }
-version() { if [ -f "$root/VERSION" ]; then cat "$root/VERSION"; else echo dev; fi; }
+usage() { sed -n 's/^#   \(polyship\)/\1/p' "$ps_self" >&2; exit 2; }
+version() { if [ -f "$ps_root/VERSION" ]; then cat "$ps_root/VERSION"; else echo dev; fi; }
 
 set_kv() { # KEY=VALUE: check it, record it for export
-  local k=${1%%=*} v=${1#*=} var kind
+  local k=${1%%=*} v=${1#*=} ps_var ps_kind
   [ "$k" != "$1" ] || die "bad override '$1' (use KEY=VALUE)"
-  read -r var kind <<< "$(printf '%s\n' "$settings" | awk -v k="$k" '$1 == k { print $2, $3 }')"
-  [ -n "${var:-}" ] || die "unknown setting '$k'"
-  case $kind in
+  read -r ps_var ps_kind <<< "$(printf '%s\n' "$ps_settings" | awk -v k="$k" '$1 == k { print $2, $3 }')"
+  [ -n "${ps_var:-}" ] || die "unknown setting '$k'"
+  case $ps_kind in
     on\|off) case $v in on) v=1 ;; off) v=0 ;; *) die "$k must be on or off, not '$v'" ;; esac ;;
     mode) case $v in full|summary|off) ;; *) die "logs must be full, summary or off" ;; esac ;;
     number) printf '%s' "$v" | grep -Eq '^[1-9][0-9]*$' || die "$k must be a whole number, not '$v'" ;;
     adapter) resolve_agent "$v" >/dev/null || die "unknown agent '$v' (install polyship-agent-NAME or give an absolute adapter path)" ;;
   esac
-  eval "set_$var=\$v"
+  eval "set_$ps_var=\$v"
 }
 
-cmd=${1:-}; [ $# = 0 ] || shift
-case $cmd in --version|version) echo "polyship $(version)"; exit 0 ;; ship|merge|config|check|history|logs) ;; *) usage ;; esac
+ps_cmd=${1:-}; [ $# = 0 ] || shift
+case $ps_cmd in --version|version) echo "polyship $(version)"; exit 0 ;; ship|merge|config|check|history|logs) ;; *) usage ;; esac
 
 # Internal flag slots must not inherit an opt-in from the caller.
-while read -r key var kind; do unset "set_$var"; done <<< "$settings"
-dir=; rest=()
+while read -r ps_key ps_var ps_kind; do unset "set_$ps_var"; done <<< "$ps_settings"
+ps_dir=; ps_rest=()
 while [ $# -gt 0 ]; do
   case $1 in
-    -C|-o) if [ "$1" = -o ] && { [ "$cmd" = history ] || [ "$cmd" = logs ]; }; then usage; fi
-           [ $# -ge 2 ] || die "$1 needs a value"; [ "$1" = -C ] && dir=$2 || set_kv "$2"; shift 2 ;;
-    *) case $cmd in merge|history|logs) ;; *) die "unexpected argument '$1'" ;; esac
-       rest+=("$1"); shift ;;
+    -C|-o) if [ "$1" = -o ] && { [ "$ps_cmd" = history ] || [ "$ps_cmd" = logs ]; }; then usage; fi
+           [ $# -ge 2 ] || die "$1 needs a value"; [ "$1" = -C ] && ps_dir=$2 || set_kv "$2"; shift 2 ;;
+    *) case $ps_cmd in merge|history|logs) ;; *) die "unexpected argument '$1'" ;; esac
+       ps_rest+=("$1"); shift ;;
   esac
 done
-[ -z "$dir" ] || cd "$dir" 2>/dev/null || die "no directory $dir"
+[ -z "$ps_dir" ] || cd "$ps_dir" 2>/dev/null || die "no directory $ps_dir"
 
 # Check the final combination even for config. This never runs a CLI.
 if [ -n "${set_SHIP_AGENT:-}" ]; then
-  selected=$(resolve_agent "$set_SHIP_AGENT") || die "unknown agent '$set_SHIP_AGENT'"
-  agent_options "$selected" "${set_SHIP_MODEL:-}" "${set_SHIP_EFFORT:-}" || exit 2
+  ps_selected=$(resolve_agent "$set_SHIP_AGENT") || die "unknown agent '$set_SHIP_AGENT'"
+  agent_options "$ps_selected" "${set_SHIP_MODEL:-}" "${set_SHIP_EFFORT:-}" || exit 2
 fi
 
 # only arguments count: a variable left in the caller's shell does not reach the scripts
-while read -r key var kind; do
-  if eval "[ -n \"\${set_$var+x}\" ]"; then eval "export $var=\"\$set_$var\""; src=flag; else unset "$var"; src=default; fi
-  [ "$key" != logs ] || export POLYSHIP_LOG_MODE=${POLYSHIP_LOG_MODE:-summary}
-  val=${!var:-}; [ "$kind" != 'on|off' ] || case $val in 1) val=on ;; 0) val=off ;; esac
-  [ "$cmd" != config ] || printf 'CONFIG\t%s\t%s\t%s\n' "$key" "$val" "$src"
-done <<< "$settings"
+while read -r ps_key ps_var ps_kind; do
+  if eval "[ -n \"\${set_$ps_var+x}\" ]"; then eval "export $ps_var=\"\$set_$ps_var\""; ps_src=flag; else unset "$ps_var"; ps_src=default; fi
+  [ "$ps_key" != logs ] || export POLYSHIP_LOG_MODE=${POLYSHIP_LOG_MODE:-summary}
+  ps_val=${!ps_var:-}; [ "$ps_kind" != 'on|off' ] || case $ps_val in 1) ps_val=on ;; 0) ps_val=off ;; esac
+  [ "$ps_cmd" != config ] || printf 'CONFIG\t%s\t%s\t%s\n' "$ps_key" "$ps_val" "$ps_src"
+done <<< "$ps_settings"
 unset POLYSHIP_PARENT_RUN POLYSHIP_ROUND POLYSHIP_RELEASE
 unset MERGE_TESTED   # ship.sh's own word to merge.sh, not a setting: never from the caller's shell
 
-case $cmd in
+case $ps_cmd in
   history|logs)
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "no git repository"
-    if [ "$cmd" = logs ]; then
-      wt=$(git rev-parse --absolute-git-dir)
-      exec perl "$bin/logs.pl" logs "$common" "${wt##*/}" ${rest[@]+"${rest[@]}"}
+    ps_common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "no git repository"
+    if [ "$ps_cmd" = logs ]; then
+      ps_wt=$(git rev-parse --absolute-git-dir)
+      exec perl "$ps_bin/logs.pl" logs "$ps_common" "$ps_wt" ${ps_rest[@]+"${ps_rest[@]}"}
     fi
-    exec perl "$bin/logs.pl" history "$common" ${rest[@]+"${rest[@]}"} ;;
+    exec perl "$ps_bin/logs.pl" history "$ps_common" ${ps_rest[@]+"${ps_rest[@]}"} ;;
   config) ;;
-  check) BIN=$bin exec "$root/lab/recover.sh" ;;
+  check) BIN=$ps_bin exec "$ps_root/lab/recover.sh" ;;
   *) git rev-parse --show-toplevel >/dev/null 2>&1 || die "$PWD is not in a git worktree"
      POLYSHIP_RELEASE=$(version); export POLYSHIP_RELEASE
-     exec "$bin/$cmd.sh" ${rest[@]+"${rest[@]}"} ;;
+     exec "$ps_bin/$ps_cmd.sh" ${ps_rest[@]+"${ps_rest[@]}"} ;;
 esac
