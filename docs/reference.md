@@ -14,9 +14,26 @@ Run commands from the task worktree. Use `-C DIR` to run from another directory.
 | `polyship check` | Run the recovery tests in temporary repositories. |
 | `polyship --version` | Show the installed version or `dev` in a source checkout. |
 
-The [installer](../install.sh) verifies the release archive against its SHA-256 checksum and links
-`~/.local/bin/polyship` to the installed version. Run it again to update. To pin a release, set
-`POLYSHIP_VERSION=vX.Y.Z` on the installer command, using the tag you want.
+## Installation
+
+[Install or update](../README.md#install-or-update) once per machine. The [installer](../install.sh)
+checks the SHA-256 checksum, verifies the release files and runs the selected version before switching
+the command link. A running task keeps using its original version.
+
+| Installer variable | Default | Use |
+|---|---|---|
+| `POLYSHIP_VERSION` | `latest` | Select a tag for this install, including a rollback, e.g. `POLYSHIP_VERSION=v0.6.1 sh "$installer"`. |
+| `POLYSHIP_INSTALL_DIR` | `$HOME/.local/bin` | Absolute directory for the command link. Put this directory on PATH. |
+| `XDG_DATA_HOME` | `$HOME/.local/share` | Absolute data directory. Releases live under `polyship/<version>/` inside it. |
+| `POLYSHIP_BASE_URL` | GitHub release download URL | A trusted directory containing both `polyship.tar.gz` and `checksums.txt`. |
+
+Keep custom paths on every update. If `polyship --version` differs from the installer output,
+check `command -v polyship` for another copy earlier on PATH. If a file or directory already occupies
+the command path, inspect it first or choose another install directory.
+
+The installer leaves a damaged version directory untouched. Switch to a known good release first.
+Once all tasks using the damaged version have finished, move that directory aside and reinstall.
+Keep it for diagnosis until `polyship check` succeeds.
 
 ## Options
 

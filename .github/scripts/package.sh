@@ -10,8 +10,17 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/bin" "$stage/lab" "$out"
 cp "$here"/bin/polyship "$here"/bin/agents.sh "$here"/bin/logs.sh "$here"/bin/logs.pl "$here"/bin/merge.sh "$here"/bin/ship.sh "$here"/bin/lib.sh "$stage/bin/"
-cp "$here/lab/recover.sh" "$stage/lab/"; cp "$here/README.md" "$here/LICENSE" "$stage/"
+cp "$here/lab/recover.sh" "$stage/lab/"; cp "$here/LICENSE" "$stage/"
+# The archive omits the docs and example. Resolve relative Markdown links at this tag.
+TAG="$tag" perl -pe '
+  s{(!?)\[([^\]]*)\]\((?![a-z]+:|[#/])([^)]+)\)}{
+    my ($image, $label, $path) = ($1, $2, $3);
+    my $host = $image ? "raw.githubusercontent.com/ivklgn/polyship" :
+      "github.com/ivklgn/polyship/" . ($path =~ m{/$} ? "tree" : "blob");
+    "$image\[$label\](https://$host/$ENV{TAG}/$path)"
+  }ge
+' "$here/README.md" > "$stage/README.md"
 echo "${tag#v}" > "$stage/VERSION"
-tar -czf "$out/polyship.tar.gz" -C "$stage" .
+COPYFILE_DISABLE=1 tar -czf "$out/polyship.tar.gz" -C "$stage" .
 ( cd "$out" && if command -v sha256sum >/dev/null; then sha256sum polyship.tar.gz; else shasum -a 256 polyship.tar.gz; fi ) > "$out/checksums.txt"
 echo "package: $out/polyship.tar.gz ($tag)"

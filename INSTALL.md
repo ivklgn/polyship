@@ -31,17 +31,35 @@ brew install worktrunk
 wt config shell install
 ```
 
-Install or update Polyship. The installer verifies the release checksum. If the command is missing from `PATH`, follow the installer's instructions.
+Install or update Polyship. Download the installer first so a failed download stops the command.
+The installer verifies the archive checksum before unpacking it. If the machine uses
+[custom paths](docs/reference.md#installation), preserve them and adjust PATH below.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh | sh
-polyship --version
-polyship check
+export PATH="$HOME/.local/bin:$PATH"
+(
+  set -e
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' EXIT
+  curl -fsSL https://raw.githubusercontent.com/ivklgn/polyship/main/install.sh -o "$installer"
+  sh "$installer"
+  command -v polyship
+  polyship --version
+)
 ```
+
+For a specific release or rollback, replace `sh "$installer"` with e.g. `POLYSHIP_VERSION=v0.6.1 sh "$installer"`.
+Without a pin, compare the version to the [latest release](https://github.com/ivklgn/polyship/releases/latest).
+If needed, add the export line to your shell startup file (`~/.zshrc` for zsh or `~/.bashrc` for interactive Bash).
+Check `command -v polyship` in the environment the agent uses.
 
 Check that the installed version matches the installer output. Version 0.4.0 bypasses permission prompts and lacks the exit 6 workflow. If you have that version, stop before running an agent and report the mismatch.
 
-The recovery tests use temporary repositories and can take several minutes. Wait for exit 0 and check for any `FAIL` lines. The tests intentionally kill some processes.
+Run `polyship check` after installation or an update. The recovery tests use temporary repositories and can take several minutes. Wait for exit 0 and check for any `FAIL` lines. The tests intentionally kill some processes.
+
+Updating affects all projects using this command. It does not change the hooks or agent instructions.
+For existing projects, compare the steps below with the current setup. Preserve project-specific options
+and update the command in one place if a script owns it. Only commit actual changes.
 
 ## 3. Configure the tests
 

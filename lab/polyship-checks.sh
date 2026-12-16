@@ -11,6 +11,8 @@
 #   P6  refusals, exit 2: unknown key, no '=', bad on/off, bad number, unknown command, extra argument, no worktree
 #   P7  config: every key with value and source; on/off shown as given
 #   P8  merge forwards wt flags; -C runs in that directory; check runs lab/recover.sh with BIN of the version
+#   P9  packaged history in an empty repository
+#   P10 failed updates preserve the working command and existing files
 #
 #   lab/polyship-checks.sh
 set -uo pipefail
@@ -37,16 +39,23 @@ inst() { (cd "$LAB" && PATH="/usr/bin:/bin:$(dirname "$(command -v git)")" POLYS
 # --- P1 ----------------------------------------------------------------------------------------------
 rc=0; pkg 0.2 || rc=$?; [ $rc != 0 ] && [ ! -e "$LAB/rel/0.2/polyship.tar.gz" ] && ok "P1 a bad tag is refused" || bad "P1 bad tag: exit $rc"
 rc=0; pkg v0.2.0 || rc=$?
-list=$(tar -tzf "$LAB/rel/v0.2.0/polyship.tar.gz" 2>/dev/null | sed 's#^\./##' | grep -v -e '/$' -e '^$' | LC_ALL=C sort | tr '\n' ' ')
+list=$(COPYFILE_DISABLE=1 tar -tzf "$LAB/rel/v0.2.0/polyship.tar.gz" 2>/dev/null | sed 's#^\./##' | grep -v -e '/$' -e '^$' | LC_ALL=C sort | tr '\n' ' ')
 sum=$(cd "$LAB/rel/v0.2.0" && shasum -a 256 -c checksums.txt 2>&1)
 [ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/logs.pl bin/logs.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
   ok "P1 v0.2.0: the archive holds bin/, lab/recover.sh, VERSION; checksums.txt matches" || bad "P1 package: exit $rc, files: $list, sum: $sum"
+
+readme=$(tar -xOzf "$LAB/rel/v0.2.0/polyship.tar.gz" ./README.md)
+grep -qF 'https://github.com/ivklgn/polyship/blob/v0.2.0/INSTALL.md' <<< "$readme" &&
+  grep -qF 'https://raw.githubusercontent.com/ivklgn/polyship/v0.2.0/docs/queue.svg' <<< "$readme" &&
+  ! grep -Eq '\]\([a-zA-Z.]+[./]' <<< "$readme" &&
+  ok "P1 packaged README links to the tag" || bad "P1 broken packaged README links"
 
 # --- P2 ----------------------------------------------------------------------------------------------
 rc=0; inst v0.2.0 || rc=$?
 [ $rc = 0 ] && [ -L "$P" ] && [ "$("$P" --version)" = "polyship 0.2.0" ] && [ -f "$data/0.2.0/lab/recover.sh" ] &&
   ok "P2 install.sh: polyship 0.2.0 in ~/.local/bin, $data/0.2.0" || bad "P2 install: exit $rc ($(tail -2 "$LAB/inst.log" | tr '\n' ' '))"
-grep -q 'Add .*/.local/bin to PATH' "$LAB/inst.log" && ok "P2 install.sh names the PATH line" || bad "P2 no PATH hint"
+grep -q 'Add .*/.local/bin to PATH' "$LAB/inst.log" && grep -qF '~/.zshrc' "$LAB/inst.log" &&
+  grep -qxF "export PATH=\"$HOME/.local/bin:\$PATH\"" "$LAB/inst.log" && ok "P2 install.sh names the PATH line" || bad "P2 no PATH hint"
 
 # --- P3 ----------------------------------------------------------------------------------------------
 pkg v0.3.0; cp -R "$LAB/rel/v0.3.0" "$LAB/rel/broken"; echo junk >> "$LAB/rel/broken/polyship.tar.gz"
@@ -95,4 +104,46 @@ out=$("$P" ship -C "$A/sub" 2>&1); printf '%s\n' "$out" | grep -qx "pwd=$A/sub" 
 out=$("$P" check 2>&1); [ "$out" = "PASS stub BIN=$data/0.3.0/bin" ] && ok "P8 check: recover.sh with BIN of the version" || bad "P8 check: $out"
 
 [ "$("$P" history -C "$A" --json)" = "[]" ] && ok "P9 packaged history reads a new repository" || bad "P9 history"
+# --- P10 ---------------------------------------------------------------------------------------------
+refused() {
+  local rc=0
+  inst "$1" || rc=$?
+  [ "$rc" = 1 ] && ! grep -q '^Installed ' "$LAB/inst.log" &&
+    [ "$(readlink "$P")" = "$data/0.3.0/bin/polyship" ] && [ "$("$P" --version)" = "polyship 0.3.0" ] &&
+    ok "P10 $2" || bad "P10 $2 (exit $rc, $(tail -1 "$LAB/inst.log"))"
+}
+refused absent "download failure"
+POLYSHIP_VERSION=v0.2.0 refused v0.3.0 "wrong version for a pinned release"
+
+# These archives have correct checksums, so the installer must check the payload too.
+pkg v1.0.0
+for defect in missing version launcher mode; do
+  dest="$LAB/rel/$defect"
+  mkdir -p "$dest/root"
+  tar -xzf "$LAB/rel/v1.0.0/polyship.tar.gz" -C "$dest/root"
+  case $defect in
+    missing) rm "$dest/root/bin/logs.pl" ;;
+    version) printf '1.0.0\ninvalid\n' > "$dest/root/VERSION" ;;
+    launcher) printf '#!/bin/sh\nexit 1\n' > "$dest/root/bin/polyship" ;;
+    mode) chmod -x "$dest/root/bin/merge.sh" ;;
+  esac
+  (cd "$dest" && tar -czf polyship.tar.gz -C root . && shasum -a 256 polyship.tar.gz > checksums.txt)
+  refused "$defect" "invalid release ($defect)"
+  [ ! -e "$data/1.0.0" ] || bad "P10 published a broken version directory"
+done
+echo changed >> "$data/0.2.0/bin/merge.sh"
+refused v0.2.0 "modified copy on rollback"
+rm "$data/0.2.0/bin/polyship"
+refused v0.2.0 "missing launcher on rollback"
+mkdir "$LAB/user bin"
+echo keep > "$LAB/user bin/polyship"
+POLYSHIP_INSTALL_DIR="$LAB/user bin" refused v0.3.0 "existing file"
+grep -qx keep "$LAB/user bin/polyship" || bad "P10 overwrote another file"
+mkdir -p "$LAB/dir/polyship"
+POLYSHIP_INSTALL_DIR="$LAB/dir" refused v0.3.0 "existing directory"
+[ -z "$(ls -A "$LAB/dir/polyship")" ] || bad "P10 left a link in another directory"
+XDG_DATA_HOME="$LAB/data path" POLYSHIP_INSTALL_DIR="$LAB/custom bin" inst v1.0.0 &&
+  [ "$("$LAB/custom bin/polyship" --version)" = "polyship 1.0.0" ] &&
+  ok "P10 custom paths with spaces" || bad "P10 custom paths"
+
 exit $status
