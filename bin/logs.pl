@@ -7,10 +7,50 @@ use Time::HiRes qw(time sleep);
 use POSIX qw(strftime);
 use Encode qw(decode_utf8 encode_utf8);
 use File::Temp qw(tempfile);
+use IO::Select;
 
 umask 0077;
 my $json = JSON::PP->new->utf8->canonical;
 my $command = shift;
+# Copy both streams in one process. The parent signals on fd 5 after its
+# final write. Drain queued bytes without waiting for a daemon to close a pipe.
+if ($command eq 'capture') {
+    open(my $out,'<&=3') && open(my $err,'<&=4') && open(my $end,'<&=5') or die "$!\n";
+    my $inputs = IO::Select->new($out,$err,$end);
+    my @logs;
+    for my $path (@ARGV) {
+        sysopen(my $fh,$path,O_CREAT|O_WRONLY|O_APPEND|O_NOFOLLOW,0600)
+            or do { warn "polyship: warning: cannot write $path: $!\n"; next };
+        $fh->autoflush(1);
+        push @logs,$fh;
+    }
+    STDOUT->autoflush(1);
+    STDERR->autoflush(1);
+    # Keep recording if the caller closes a short pipeline (e.g. head).
+    local $SIG{PIPE} = 'IGNORE';
+    open(my $ready,'>&=9') or die "$!\n";
+    print $ready "ready\n" or die "$!\n";
+    close $ready or die "$!\n";
+    my $done;
+    my %drained;
+    while (my @ready = $inputs->can_read($done ? 0 : undef)) {
+        for my $src (@ready) {
+            if ($src == $end) { $inputs->remove($end); $done=1; next }
+            my $n = sysread($src,my $buf,65536);
+            defined $n or die "$!\n";
+            if (!$n) { $inputs->remove($src); next }
+            my $dst = $src == $out ? \*STDOUT : \*STDERR;
+            print {$dst} $buf;
+            for my $log (@logs) {
+                print {$log} $buf or warn "polyship: warning: cannot write log: $!\n";
+            }
+            # A daemon may keep writing after the parent exits. Allow much
+            # more than a pipe's backlog, then stop accepting new output.
+            $inputs->remove($src) if $done && ($drained{$src} += $n) >= 16*1024*1024;
+        }
+    }
+    exit 0;
+}
 my $common = shift;
 my $root = "$common/polyship/logs";
 my $journal = "$root/polyship.log";
@@ -22,16 +62,41 @@ my $detail = qr/(?:ship|merge|review|tests(?:-\d+)?|conflict-\d+)\.log/;
 sub fail { print STDERR "polyship: @_\n"; exit 2 }
 sub stamp { strftime('%Y-%m-%dT%H:%M:%S',gmtime($_[0]/1000)) . sprintf('.%03dZ', $_[0]%1000) }
 sub private_dir {
-    my ($dir,$create) = @_;
+    my ($dir,$create,$skip) = @_;
     mkdir $dir if $create && !-e $dir;
     return 0 unless -e $dir || -l $dir;
     my @s = lstat $dir;
-    fail("unsafe log directory $dir") unless -d _ && $s[4] == $< && !($s[2] & 0077);
+    unless (@s && -d _ && $s[4] == $< && !($s[2] & 0077)) {
+        my $message = "unsafe log directory $dir (check the owner and private permissions)";
+        fail($message) unless $skip;
+        warn "polyship: warning: skipping $message\n";
+        return 0;
+    }
     return 1;
 }
 sub entries {
     opendir(my $dh, shift) or die "$!\n";
     return grep { !/^\./ } readdir $dh;
+}
+if ($command eq 'scratch') {
+    # Lock before writing our marker. A concurrent startup may see the new
+    # directory, but cannot collect it between creation and lock acquisition.
+    my $gd = $common;
+    my $marker = "polyship temporary output v1\n";
+    open(my $owner,'>&=7') or die "$!\n";
+    flock($owner,LOCK_EX) or die "$!\n";
+    print $owner $marker or die "$!\n";
+    close $owner or die "$!\n";
+    opendir(my $dh,$gd) or die "$!\n";
+    for my $name (grep { /\A\.polyship\.[a-zA-Z0-9]{8}\z/ } readdir $dh) {
+        my $dir = "$gd/$name";
+        next unless private_dir($dir,0,1) && -f "$dir/owner";
+        sysopen(my $file,"$dir/owner",O_RDONLY|O_NOFOLLOW) or next;
+        next unless flock($file,LOCK_EX|LOCK_NB) && (<$file>//'') eq $marker;
+        unlink map { "$dir/$_" } qw(owner stage ship.log live out err end ready);
+        rmdir $dir;
+    }
+    exit 0;
 }
 sub read_result {
     my ($dir) = @_;
@@ -53,35 +118,65 @@ sub save_result {
     close $fh or die "$!\n";
     rename $path,"$dir/result.json" or die "$!\n";
 }
+# A live owner must also hold this attempt's lock. Neither a recycled PID
+# nor a child briefly holding a copy of the descriptor is sufficient.
+sub active {
+    my ($dir,$r) = @_;
+    # A follower waits through the final journal write, even if result.json
+    # already contains the exit status.
+    return 0 unless $r;
+    return 0 unless kill 0,$r->{pid};
+    return 0 unless -f "$dir/.active" && !-l "$dir/.active";
+    sysopen(my $fh,"$dir/.active",O_RDONLY|O_NOFOLLOW) or return 0;
+    return 0 if flock($fh,LOCK_SH|LOCK_NB);
+    die "cannot check run lock: $!\n" unless $!{EWOULDBLOCK};
+    return 1;
+}
+sub run_info {
+    my ($dir) = @_;
+    my $r = read_result($dir) or return;
+    if ($r->{result} eq 'running') {
+        if (active($dir,$r)) {
+            $r->{duration_ms} = $now - $r->{started_ms};
+        } else {
+            $r->{result} = 'interrupted';
+        }
+    }
+    return [$dir,$r];
+}
 sub runs {
+    my ($seen) = @_;
     my @rows;
+    my $cut = substr(stamp($now - 90*86400000),0,10);
     for my $date (grep { /^$day\z/ } entries($root)) {
-        next unless private_dir("$root/$date");
-        for my $name (grep { /^$run\z/ } entries("$root/$date")) {
+        next unless private_dir("$root/$date",0,1);
+        for my $name (entries("$root/$date")) {
+            next unless $name =~ /^$run\z/;
             my $dir = "$root/$date/$name";
-            next unless private_dir($dir);
-            my $r = read_result($dir) or next;
-            if ($r->{result} eq 'running') {
-                $r->{result} = 'interrupted' unless kill 0,$r->{pid};
-                $r->{duration_ms} = $now - $r->{started_ms} if $r->{result} eq 'running';
-            }
-            push @rows,[$dir,$r];
+            $seen->{$1}=1 if $seen;
+            next unless private_dir($dir,0,1);
+            # On automatic prune, a recent summary cannot expire or count
+            # against the transcript budget. Avoid decoding its JSON.
+            next if $seen && $date gt $cut && !-e "$dir/ship.log" && !-e "$dir/merge.log";
+            my $row = run_info($dir) or next;
+            push @rows,$row;
         }
     }
     return sort { $b->[1]{started_ms} <=> $a->[1]{started_ms} || $b->[0] cmp $a->[0] } @rows;
 }
-sub lock_journal {
-    sysopen(my $lock,"$root/.lock",O_CREAT|O_WRONLY|O_NOFOLLOW,0600) or die "$!\n";
+sub archive_lock {
+    my ($name) = @_;
+    sysopen(my $lock,"$root/$name",O_CREAT|O_WRONLY|O_NOFOLLOW,0600) or die "$!\n";
     flock $lock, LOCK_EX or die "$!\n";
     return $lock;
 }
 # Only remove known files of recognized, inactive runs. Never recurse.
 sub prune {
-    my $lock = lock_journal();
+    my ($seen) = @_;
     my $bytes = 0;
     my $cut = stamp($now - 90*86400000);
     my %active;
-    for (runs()) {
+    for (runs($seen)) {
         my ($dir,$r) = @$_;
         if ($r->{result} eq 'running') { $active{$r->{run_id}}=1; next }
         my $age = $now - ($r->{finished_ms}//$r->{started_ms});
@@ -95,10 +190,12 @@ sub prune {
         }
         next if $age < 90*86400000;
         unlink "$dir/result.json" or die "$!\n";
+        unlink "$dir/.active" if -f "$dir/.active" && !-l "$dir/.active";
         rmdir $dir;
         rmdir substr($dir,0,rindex($dir,'/'));
     }
     return unless -f $journal;
+    my $lock = archive_lock('.lock');
     sysopen(my $in,$journal,O_RDONLY|O_NOFOLLOW) or die "$!\n";
     my $first = <$in>;
     return unless defined $first && $first lt $cut;
@@ -123,26 +220,59 @@ sub record {
     my $level = $fields{exit_code} || ($fields{result}//'') eq 'failed' ? 'ERROR' : 'INFO';
     my $line = join(' ',stamp($now),$level,"run=$r->{run_id}","event=$event",
         map { "$_=".field($fields{$_}) } sort keys %fields);
-    my $lock = lock_journal();
+    my $lock = archive_lock('.lock');
     sysopen(my $out,$journal,O_CREAT|O_WRONLY|O_APPEND|O_NOFOLLOW,0600) or die "$!\n";
     print $out "$line\n" or die "$!\n";
     close $out or die "$!\n";
 }
+sub random_hex {
+    my ($bytes) = @_;
+    sysopen(my $rand,'/dev/urandom',O_RDONLY) or die "$!\n";
+    read($rand,my $buf,$bytes)==$bytes or die "$!\n";
+    return unpack('H*',$buf);
+}
+# A checkout owns its pointer. Git removes it with the worktree even when
+# another checkout later reuses the same path. Never fall back to an older run.
+sub latest_run {
+    my ($gd) = @_;
+    my $path = "$gd/polyship-last-run";
+    return unless -f $path && !-l $path;
+    sysopen(my $fh,$path,O_RDONLY|O_NOFOLLOW) or return;
+    my $ref = <$fh>;
+    return unless defined $ref && $ref =~ m{\A(($day)/$run)\n?\z};
+    my ($dir,$date) = ("$root/$1",$2);
+    return unless private_dir("$root/$date") && private_dir($dir);
+    return run_info($dir);
+}
 sub start {
-    my ($cmd,$mode,$pid,$wt,$branch,$target,$version) = @_;
-    prune();
+    my ($cmd,$mode,$pid,$gd,$branch,$target,$version,$owner) = @_;
+    open(my $live,">&=7") or die "cannot open run lock: $!\n";
+    flock($live,LOCK_EX) or die "cannot lock run: $!\n";
+    my $lock = archive_lock('.prune');
+    my %seen;
+    prune(\%seen);
     my $date = substr(stamp($now),0,10);
     private_dir("$root/$date",1) or die "$!\n";
-    sysopen(my $rand,'/dev/urandom',O_RDONLY) or die "$!\n";
-    read($rand,my $buf,4)==4 or die "$!\n";
-    my $id = unpack('H*',$buf);
+    my $id = random_hex(4);
+    $id = random_hex(4) while $seen{$id};
     my $dir = "$root/$date/".strftime('%H%M%S',gmtime($now/1000))."-$id";
     mkdir $dir or die "$!\n";
+    link $owner,"$dir/.active" or die "cannot publish run lock: $!\n";
+    # A follower can arrive as soon as result.json appears, before either
+    # writer has opened the transcript. Give it the right file from byte 0.
+    if ($mode eq 'full') {
+        sysopen(my $fh,"$dir/$cmd.log",O_WRONLY|O_CREAT|O_EXCL,0600) or die "$!\n";
+    }
+    my ($wt) = $gd =~ m{([^/]+)\z};
     my $r = {schema_version=>1, run_id=>$id, command=>$cmd, mode=>$mode, pid=>0+$pid,
-        branch=>$branch, target=>$target, worktree=>$wt, polyship_version=>$version,
+        branch=>$branch, target=>$target, worktree=>decode_utf8($wt), polyship_version=>$version,
         result=>'running', started_ms=>$now, started_at=>stamp($now), stages=>[], tests=>[],
         queue=>{wait_ms=>0,target_changes=>0}, conflicts=>0};
     record($dir,$r,"$cmd.start",branch=>$branch,target=>$target,mode=>$mode);
+    my ($fh,$tmp) = tempfile('.last-run-XXXXXXXX',DIR=>$gd,UNLINK=>1);
+    print $fh substr($dir,length("$root/")),"\n" or die "$!\n";
+    close $fh or die "$!\n";
+    rename $tmp,"$gd/polyship-last-run" or die "$!\n";
     print "$dir\n";
 }
 
@@ -176,6 +306,17 @@ sub update {
     my $tests = $r->{tests};
     my $q = $r->{queue};
     my %fields;
+    if ($event eq 'report') {
+        my $hint="polyship logs $r->{run_id}";
+        my $extra = $r->{mode} eq 'summary' ? ' (summary, use -o logs=full to archive output)' : '';
+        print STDERR "polyship: queue wait $q->{wait_ms} ms";
+        for my $test (@{$r->{gate_requests}||[]}) {
+            next unless exists $test->{requested_ms};
+            print STDERR ", gate requested ($test->{reason}, time unknown)";
+        }
+        print STDERR "\npolyship: $hint$extra\n";
+        return;
+    }
     if ($event eq 'stage') {
         my ($name,$rc,@meta) = @args;
         if (my $old = $r->{stages}[-1]) {
@@ -256,16 +397,6 @@ sub update {
         $event="$r->{command}.finish";
     } else { fail("unknown run event") }
     record($dir,$r,$event,%fields);
-    if ($event =~ /^(ship|merge)\.finish$/ && defined $r->{finished_ms}) {
-        my $hint="polyship logs $r->{run_id}";
-        my $extra = $r->{mode} eq 'summary' ? ' (summary, use -o logs=full to archive output)' : '';
-        print STDERR "polyship: queue wait $q->{wait_ms} ms";
-        for my $test (@{$r->{gate_requests}||[]}) {
-            next unless exists $test->{requested_ms};
-            print STDERR ", gate requested ($test->{reason}, time unknown)";
-        }
-        print STDERR "\npolyship: $hint$extra\n";
-    }
 }
 
 sub history {
@@ -302,13 +433,13 @@ sub stream {
         last unless $follow;
         if ($dir) {
             my $r = read_result($dir);
-            $follow = $r && $r->{result} eq 'running' && kill(0,$r->{pid});
+            $follow = active($dir,$r);
         }
-        sleep 0.2;
+        sleep 0.2 if $follow;
     }
 }
 sub logs {
-    my $wt=decode_utf8(shift);
+    my $gd=shift;
     my ($id,$stage,$path,$follow,$all,$prune);
     while (@_) {
         my $opt=shift;
@@ -322,12 +453,18 @@ sub logs {
     }
     fail("incompatible log selectors") if ($prune && ($all || $stage || $id || $follow || $path))
         || ($all && ($id || $stage)) || ($path && $follow);
-    if ($prune) { prune() if -d $root; return }
+    if ($prune) {
+        return unless -d $root;
+        my $lock = archive_lock('.prune');
+        prune();
+        return;
+    }
     if ($all) {
+        fail("missing regular log file $journal") unless -f $journal && !-l $journal;
         if ($path) { print "$journal\n"; return }
         return stream($journal,$follow);
     }
-    my @hits = -d $root ? grep { $id ? $_->[1]{run_id} eq $id : $_->[1]{worktree} eq $wt } runs() : ();
+    my @hits = !-d $root ? () : $id ? (grep { $_->[1]{run_id} eq $id } runs()) : latest_run($gd);
     fail('no matching archived run; try polyship history') unless @hits;
     fail("ambiguous run ID") if $id && @hits>1;
     my ($dir,$r)=@{$hits[0]};
@@ -363,7 +500,10 @@ sub logs {
 # Readers report missing history without creating any directories.
 my $create = $command eq 'start';
 private_dir("$common/polyship",$create) && private_dir($root,$create);
-if ($command eq 'start') { start(map {decode_utf8($_)} @ARGV) }
+if ($command eq 'start') {
+    for (@ARGV[4..6]) { $_=decode_utf8($_) }
+    start(@ARGV);
+}
 elsif ($command eq 'event') { my $dir=shift; update($dir,map {decode_utf8($_)} @ARGV) }
 elsif ($command eq 'history') { history(@ARGV) }
 elsif ($command eq 'logs') { logs(@ARGV) }

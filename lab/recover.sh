@@ -159,6 +159,42 @@ gd=$(git -C "$LAB/r.s1" rev-parse --absolute-git-dir)
 [ "$rc" = 1 ] && [ -s "$gd/ship-test.log" ] && tail -2 "$LAB/r4b.log" | grep -F 'ship: exit 1' | grep -Fq "$gd/ship-test.log" &&
   ok "R4b shortened output points to the failed test log" || bad "R4b exit $rc ($(tail -2 "$LAB/r4b.log"))"
 
+# R4c. Two reviews of the same checkout. Hold A after its verdict until B
+# publishes a different one. Neither branch should pass both review and tests.
+cat > "$LAB/reviewer" <<'END'
+#!/bin/sh
+cat >/dev/null
+if [ "$ATTEMPT" = first ]; then
+  echo "REVIEW FIX: correct the typo"
+  touch "$SYNC/ready"
+  for i in $(seq 1 200); do [ ! -f "$SYNC/done" ] || exit 0; sleep .05; done
+  exit 90
+fi
+echo "REVIEW OK"
+END
+chmod +x "$LAB/reviewer"
+for mode in summary off full; do
+  other_mode=full; [ "$mode" != summary ] || other_mode=summary
+  repo; branch s1
+  echo content >> "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam 's1: add content'
+  rm -f "$LAB/ready" "$LAB/done"
+  before=$(git rev-parse HEAD)
+  SYNC=$LAB ATTEMPT=first "$BIN/polyship" ship -C "$LAB/r.s1" -o target="$T" -o logs="$mode" \
+    -o agent="$LAB/reviewer" -o test=true >"$LAB/first.log" 2>&1 &
+  first=$!
+  for _ in $(seq 1 150); do [ ! -e "$LAB/ready" ] || break; sleep .05; done
+  second_rc=0
+  ATTEMPT=second "$BIN/polyship" ship -C "$LAB/r.s1" -o target="$T" -o logs="$other_mode" \
+    -o agent="$LAB/reviewer" -o test=false >"$LAB/second.log" 2>&1 || second_rc=$?
+  touch "$LAB/done"
+  rc=0; wait "$first" || rc=$?
+  gd=$(git -C "$LAB/r.s1" rev-parse --absolute-git-dir)
+  [ "$rc" = 6 ] && [ "$second_rc" = 1 ] && [ "$before" = "$(git rev-parse HEAD)" ] &&
+    grep -q '^ship: REVIEW FIX: correct the typo' "$LAB/first.log" &&
+    grep -q '^ship: REVIEW FIX: correct the typo' "$gd/ship.log" && ! grep -q 'REVIEW OK' "$gd/ship.log" &&
+    ok "R4c $mode uses its own verdict" || bad "R4c $mode overlapping reviews: exits $rc and $second_rc"
+done
+
 # --- R5 ----------------------------------------------------------------------------------------------
 old() { touch -t "$(perl -MPOSIX -e 'print strftime("%Y%m%d%H%M.%S", localtime(time - 120))')" "$1"; }  # 2 minutes ago
 repo; branch s1; branch s2
@@ -183,12 +219,37 @@ rm -f "$LAB"/r.*/f.txt.bak
 (cd "$LAB/r.d" && "$BIN/merge.sh" >/dev/null 2>&1)   # conflict with c: d's agent keeps both
 printf 'a\nb fixed c-edit\nc\n' > "$LAB/r.d/f.txt"; git -C "$LAB/r.d" add f.txt; (cd "$LAB/r.d" && GIT_EDITOR=true git rebase --continue >/dev/null 2>&1)
 (cd "$LAB/r.d" && "$BIN/merge.sh" >/dev/null 2>&1)
-(cd "$LAB/r.a" && "$BIN/merge.sh" >/dev/null 2>&1)   # conflict: main already has a's fix through d
-# the agent, as ship.sh's conflict prompt says: the intent is there, name the commit in merge-dropped, skip it
+rc=0; (cd "$LAB/r.a" && SHIP_REVIEW=0 "$BIN/ship.sh" >"$LAB/duplicate.log" 2>&1) || rc=$?
+[ "$rc" = 6 ] && grep -q 'ORIGINAL_SHA.*merge-dropped' "$LAB/duplicate.log" &&
+  grep -q "^$(git rev-parse a) " "$LAB/duplicate.log" &&
+  ok "R6 caller gets verified duplicate instructions" || bad "R6 missing duplicate instructions, exit $rc"
+# The caller verified the entire effect of a's commit in d's resolution.
 gd=$(git -C "$LAB/r.a" rev-parse --git-dir)
-(cd "$LAB/r.a" && git rev-parse REBASE_HEAD >> "$gd/merge-dropped" && git checkout -q --ours f.txt && git add f.txt && git rebase --skip >/dev/null 2>&1)
-rc=0; (cd "$LAB/r.a" && "$BIN/merge.sh" > "$LAB/r6.log" 2>&1) || rc=$?
-[ $rc = 0 ] && [ ! -f "$gd/merge-dropped" ] && ok "R6 a duplicate on the target through a conflict, named by the agent and skipped: exit 0" || bad "R6 merge.sh exit $rc for a duplicate the agent named ($(grep -m1 'not on' "$LAB/r6.log"))"
+(cd "$LAB/r.a" && git checkout -q --ours f.txt && git add f.txt && git diff --cached --quiet HEAD &&
+  git rev-parse REBASE_HEAD >> "$gd/merge-dropped" && GIT_EDITOR=true git rebase --continue >/dev/null 2>&1) ||
+  bad "R6 could not continue the verified duplicate"
+rc=0; (cd "$LAB/r.a" && SHIP_REVIEW=0 "$BIN/ship.sh" > "$LAB/r6.log" 2>&1) || rc=$?
+[ $rc = 0 ] && [ ! -f "$gd/merge-dropped" ] && ok "R6 retry after a verified duplicate: exit 0" || bad "R6 ship.sh exit $rc for a verified duplicate ($(grep -m1 'not on' "$LAB/r6.log"))"
+
+# The queue can rebase an already rebased branch. Only the original SHA
+# is in merge-orig, even if REBASE_HEAD has exactly the same patch.
+repo; branch dup
+printf 'a\nb fixed\nc\n' > "$LAB/r.dup/f.txt"
+git -C "$LAB/r.dup" commit -qam 'dup: fix b'
+original=$(git rev-parse dup)
+git commit --allow-empty -qm 'move target before tests'
+rc=0
+(cd "$LAB/r.dup" && TARGET_DIR="$LAB/r" SHIP_REVIEW=0 \
+  SHIP_TEST='cd "$TARGET_DIR" && printf "a\nb fixed plus extra\nc\n" > f.txt && git commit -qam "fix b and add extra"' \
+  "$BIN/ship.sh" >"$LAB/rebased.log" 2>&1) || rc=$?
+gd=$(git -C "$LAB/r.dup" rev-parse --git-dir)
+[ "$rc" = 6 ] && [ "$(git -C "$LAB/r.dup" rev-parse REBASE_HEAD)" != "$original" ] &&
+  grep -q "^$original dup: fix b" "$LAB/rebased.log" &&
+  (cd "$LAB/r.dup" && git checkout -q --ours f.txt && git add f.txt &&
+    git rev-parse --verify "$original^{commit}" >> "$gd/merge-dropped" &&
+    GIT_EDITOR=true git rebase --continue >/dev/null 2>&1 && SHIP_REVIEW=0 "$BIN/ship.sh" >>"$LAB/rebased.log" 2>&1) &&
+  [ ! -e "$gd/merge-dropped" ] && grep -qx 'b fixed plus extra' f.txt &&
+  ok "R6 duplicate after a clean rebase uses the original SHA" || bad "R6 rebased duplicate ($(tail -4 "$LAB/rebased.log"))"
 # R6b: the same fix twice, the duplicate also adds a file (so its patch differs): the original's rebase drops its commit
 # as empty by itself, no conflict, no agent to name it. Applying it to the target changes nothing: exit 0
 repo; branch d; branch a
@@ -613,6 +674,12 @@ echo s1 > "$LAB/r.s1/j1.txt"; git -C "$LAB/r.s1" add j1.txt; git -C "$LAB/r.s1" 
 (cd "$LAB/r.s1" && "$BIN/merge.sh" >/dev/null 2>&1)   # merged and recorded, not pushed: the state the kill leaves
 rc=0; (cd "$LAB/r.s1" && MERGE_PUSH=origin SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r19j.log" 2>&1) || rc=$?
 [ $rc = 0 ] && on_origin j1.txt && in_step && ok "R19j ship.sh on a branch merged but not pushed: pushes it before it says shipped" || bad "R19j exit $rc, on the remote? $(on_origin j1.txt && echo yes || echo no) ($(tail -1 "$LAB/r19j.log"))"
+# R19l: wt propagates a failed hook's 6 even on a locally landed branch.
+repo; mkdir -p .config; printf '[pre-merge]\nsuite = "echo hook-six; exit 6"\n' > .config/wt.toml
+git add .config; git commit -qm "hook that exits 6"; origin; branch repeat
+rc=0; (cd "$LAB/r.repeat" && MERGE_PUSH=origin SHIP_REVIEW=0 "$BIN/ship.sh" > "$LAB/r19l.log" 2>&1) || rc=$?
+[ "$rc" = 1 ] && grep -q 'hook-six' "$LAB/r19l.log" && grep -q 'ship: exit 1.*ship.log' "$LAB/r19l.log" &&
+  ok "R19l hook exit 6 on a repeated push is a failure" || bad "R19l hook exit 6 on a repeated push: $rc"
 # R19k: a merge.sh killed after it wrote wt-merge.pending and before wt merge moved anything, then the owner's own merge
 # commit on the target: not a killed merge's move, so never recorded or published (review 3, B2)
 repo; origin; branch s1; branch s2

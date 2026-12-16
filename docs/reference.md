@@ -110,9 +110,21 @@ Check `git status` and read the finding. Treat reviewer output as advice. Never 
 - **`REVIEW FIX`** — verify the issue, edit the task branch and commit the correction.
 - **`CONFLICT FIX`** — the queue lock is free. Compare both sides and read the commit messages
   (`git log main -5` and `git log REBASE_HEAD -1`, using your target in place of `main`).
-  Resolve the files, stage them with `git add` and run `GIT_EDITOR=true git rebase --continue`.
-  Repeat for any further conflicts. If the requirements disagree, leave the rebase open
-  and ask the owner to choose. Never skip a commit just to make the rebase pass.
+  If the requirements disagree, leave the rebase open and ask the owner to choose.
+  Otherwise resolve the files and stage them with `git add`.
+
+  **If the resolution leaves no changes**, inspect `git show REBASE_HEAD`. Check every change
+  against the target, including tests and other files. An earlier rebase may have changed
+  the commit ID. Find the matching **original** commit in the list Polyship printed and
+  check it with `git show ORIGINAL_SHA`. Only if the entire original change is already there,
+  replace `ORIGINAL_SHA` below with its full ID and record it **before** continuing.
+
+  ```sh
+  git rev-parse --verify ORIGINAL_SHA^{commit} >> "$(git rev-parse --git-dir)/merge-dropped"
+  ```
+
+  An empty diff alone is not proof. When unsure, stop and ask. Never record a partial duplicate.
+  Run `GIT_EDITOR=true git rebase --continue` and repeat these checks for each new conflict.
 
 Once the worktree is clean and the rebase is complete, repeat **the same ship command**.
 Review runs again unless it was already off. Stop on repeated findings with no progress.
@@ -262,6 +274,10 @@ polyship history -C ../project --json
 **By default, only the summary survives worktree removal.** It includes branch, target, commit IDs,
 stage times, queue wait, gate requests and outcome. For reviews it records the CLI and explicit
 overrides. Blank model and effort fields mean the CLI chose them. The archive stays local to this clone.
+Git removes the worktree's pointer to its last run when it removes the worktree.
+Use `polyship history` to find the ID of a run from an older version or a removed worktree,
+even if you created a new worktree at the same path.
+
 The existing latest-run files described below still contain output in the worktree's Git directory.
 Read those before retrying or removing the worktree. To see the last test failure before the queue, use
 `cat "$(git rev-parse --git-dir)/ship-test.log"`. For failures during the merge, read `ship.log`.

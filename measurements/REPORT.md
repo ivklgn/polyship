@@ -553,3 +553,17 @@ and the same command then passed review and tests. Incompatible default colors s
 The ship runs returned exit 6 on 1,195 attempts, each with an open rebase. A branch can encounter
 several conflicts as the target advances. The lab counts incompatible branches as `gave-up`
 after the retry limit and verifies that one change removed an API the other still needed.
+
+## 2026-12-15 Review and logging fixes
+
+The [repeat run on Debian 13](2026-12-15/README.md#review-and-logging-fixes) used seeds 800–899.
+No run lost a landed edit, put a failing tree on the target or ran two suites inside the lock.
+
+| Mode, 100 runs each, N = 10 | Landed | Incompatible API changes left out | Violations |
+| --- | ---: | ---: | ---: |
+| [lock](2026-12-15/reliability-lock.jsonl.gz) | 963 | 37 | 0 |
+| [ship](2026-12-15/reliability-ship.jsonl.gz) | 962 | 38 | 0 |
+
+In two [macOS startup checks](2026-12-15/startup.tsv) with 5,000 recent summaries,
+four parallel commands finished in 0.70–0.71 s, down from 8.79–9.86 s on `1c1f77c`.
+With no seeded history the same check took 0.71–0.86 s, up from 0.50–0.55 s.

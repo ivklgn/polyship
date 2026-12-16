@@ -75,6 +75,10 @@ ship "$LAB/r.s1"; [ $rc = 2 ] && unmoved && [ "$(calls)" = 0 ] && ok "S1 dirty t
 git -C "$LAB/r.s1" checkout -q -- s1.txt
 ship "$LAB/r.s1" SHIP_AGENT=gpt; [ $rc = 2 ] && grep -q "unknown SHIP_AGENT=gpt" "$LAB/out" && ok "S1 unknown SHIP_AGENT: exit 2" || bad "S1 unknown SHIP_AGENT: exit $rc"
 
+ship "$LAB/r.s1" SHIP_REVIEW=0 SHIP_AGENT=unknown-test-adapter
+[ "$rc" = 2 ] && unmoved && [ "$(calls)" = 0 ] &&
+  ok "S1 reject unknown explicit agent with review off" || bad "S1 unknown agent with review off: $rc"
+
 # --- S2 ----------------------------------------------------------------------------------------------
 repo; git -C "$LAB/r.s1" reset -q --hard main
 ship "$LAB/r.s1"; [ $rc = 0 ] && [ "$(calls)" = 0 ] && grep -q "already on main" "$LAB/out" && ok "S2 already on the target: exit 0, no agent" || bad "S2 already on the target: exit $rc, agent calls $(calls)"
@@ -311,7 +315,7 @@ rc=0; "$BIN/polyship" ship -C "$LAB/r.s1" -o "agent=$LAB/eff" -o effort=high -o 
 
 # S16: a closed PATH, so a developer's installed CLIs cannot change the tests or handle a prompt.
 mkdir "$LAB/auto"
-for tool in bash cat git perl dirname sed awk head grep tee date ls shasum tr sh tail rm cut; do
+for tool in bash cat git perl dirname sed awk head grep tee date ls shasum tr sh tail rm cut mktemp mkfifo mv cp ln; do
   ln -s "$(command -v "$tool")" "$LAB/auto/$tool"
 done
 auto_ship() {
