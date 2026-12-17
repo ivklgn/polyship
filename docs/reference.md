@@ -45,7 +45,7 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 | `target` | Worktrunk's default branch | The branch every session merges into. |
 | `push` | none | Fetch the target and push the merge to this remote. |
 | `review` | `on` | `off` skips the review step. |
-| `review_how` | correctness, the task in the commits, tests | How the agent reviews: your review skill or checklist. |
+| `review_how` | correctness, the task in the commits, tests | Instructions for the reviewer. For mandatory checks see [review requirements](#review-requirements). |
 | `agent` | Sole supported CLI for review | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
 | `model` | CLI default | Override the model for review and conflicts. ZCode uses its own settings. |
 | `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
@@ -124,6 +124,20 @@ The person or agent running `ship` needs write access to the worktree and its Gi
 Polyship keeps the CLI’s permissions and sandbox. Read-only instructions are not a sandbox.
 A failed CLI or an explicit refusal stops the run. Individual tool denials may be invisible
 if the CLI still reports success. Keep required tests in the Worktrunk `[pre-merge]` hook.
+
+### Review requirements
+
+No skill or plugin is required. Polyship passes `review_how` to the selected reviewer
+as text. It does not resolve slash commands, inspect installed skills or change CLI permissions.
+The reviewer should return `REVIEW BLOCKED: <reason>` if it cannot follow the request.
+An approval after a separate `REVIEW BLOCKED`, `REVIEW FIX` or `OWNER DECISION NEEDED`
+verdict line stops the run. A refusal described only in prose can still end in `REVIEW OK`.
+
+If your project requires proof of a tool call, select a trusted [adapter](#connect-another-cli)
+explicitly with `-o agent=NAME`. Have it check the tool result from this invocation
+against the reviewed commit and exit nonzero if proof is absent, stale or unsuccessful.
+Test it with the tool unavailable before relying on it. An agent's own statement that
+it ran the tool is insufficient. Keep mandatory tests in the project's blocking hook.
 
 ### Fix and retry
 
@@ -275,13 +289,29 @@ deterministic before it enters the gate.
 | 2 | No unambiguous agent when needed, on the target, a detached HEAD, uncommitted changes, an open rebase, a bad argument, or `merge.sh` refused (see next column). | Run by `ship.sh`'s agent, no target branch, a bad argument, or (`push`) a local commit on the target that the remote lacks. |
 | 3 | The owner must choose between two product behaviors. Any open rebase stays open. | |
 | 4 | The target, a remote or `.git/hooks` changed while the agent ran, other than by another session's `merge.sh`. Inspect the changes before retrying. | |
-| 5 | At least one recorded commit is missing. Stop and save all work. Inspect the recovery tip in the message before any hard reset. | Same. |
+| 5 | Polyship could not verify a recorded commit. Stop and [compare the changes](#inspect-exit-5). | Same. |
 | 6 | [Fix the review finding or finish the rebase](#fix-and-retry), then repeat the same command. | |
 | other | | The code from `wt merge`. |
 
 For a failed pre-merge hook, `polyship ship` returns `1`. The lower-level `polyship merge`
 forwards Worktrunk's status, including `4` for a failed hook on Worktrunk 0.85.1.
-It translates a `5` from Worktrunk to `1` so that only missing commits can cause exit `5`.
+It translates a `5` from Worktrunk to `1` to reserve exit `5` for unverified commits.
+
+### Inspect exit 5
+
+The branch may already be merged and, with `push`, published. Save your work and
+check the destination before taking action. Keep the recovery records intact.
+
+For example, a rebase may resolve a conflict in a setting and also update a new
+test added on the target. The new commit touches an extra file. When Polyship
+finds a candidate with matching author, time and subject in the branch history,
+it prints both IDs and a read-only `git range-diff` command. Inspect each original
+change, including tests. Matching metadata alone cannot show whether a change survived.
+
+If a change was lost, keep a recovery branch at the current tip and save uncommitted
+work before considering the printed reset command. For a deliberate rewrite or an
+uncertain result, ask the owner to reconcile the two histories. Do not mark a
+commit as a duplicate just to make the next run pass.
 
 ## Logs
 

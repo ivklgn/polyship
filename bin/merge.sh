@@ -5,10 +5,11 @@
 # merges serial: rebase → pre-merge hook → merge commit happen while nobody else moves the target.
 # A rebase conflict leaves the rebase open in the worktree for the agent; fix it and run again.
 #
-# Exit 0: on the target (and on MERGE_PUSH's remote). 2: run by ship.sh's agent (SHIP_AGENT_RUN), no target branch, a merge commit with a change of its own, or (MERGE_PUSH) a local commit on the target the remote lacks. 5: the branch is on the target but its commits are not; the message says how to
-# restore them. 1: MERGE_PREPARE failed. Anything else: wt merge's own exit code (conflict, red tests, a
+# Exit 0: on the target (and on MERGE_PUSH's remote). 2: run by ship.sh's agent (SHIP_AGENT_RUN), no target branch, a merge commit with a change of its own, or (MERGE_PUSH) a local commit on the target the remote lacks.
+# 5: the branch is on the target but a recorded commit could not be verified.
+# 1: MERGE_PREPARE failed. Anything else: wt merge's own exit code (conflict, red tests, a
 # refused fast-forward), except that a 5 from wt (a pre-merge hook's code: pytest exits 5 when it collects no
-# tests) becomes 1, so 5 always means lost commits. Arguments go to wt merge as flags; the target is MERGE_TARGET.
+# tests) becomes 1, reserving 5 for unverified commits. Arguments go to wt merge as flags; the target is MERGE_TARGET.
 #
 #   MERGE_PREPARE="pnpm install --frozen-lockfile --prefer-offline"   sh command run under the lock before the
 #                                     merge, for worktrees that skipped the wt post-start hook (Codex, `git worktree add`)
@@ -198,7 +199,7 @@ for ps_try in 1 2 3 4 5; do
   own_move() { [ "$ps_tip" != "$ps_base" ] && [ "$(git rev-parse -q --verify "$ps_tip^1")" = "$ps_base" ] &&
     [ "$(git rev-parse -q --verify "$ps_tip^2")" = "$(git rev-parse HEAD)" ]; }
   ps_own=0; ! own_move || { ps_own=1; printf '%s %s\n' "$ps_base" "$ps_tip" >> "$ps_moves"; }
-  # a merge that moved the target is pushed even when it ends 5 (a recorded commit lost): left unpushed, the target
+  # a merge that moved the target is pushed even when it ends 5 (a recorded commit unverified): left unpushed, the target
   # would differ from the remote's and every next merge would stop with 2 (R19h)
   [ -n "${MERGE_PUSH:-}" ] && [ $ps_own = 1 ] && { [ $ps_rc = 0 ] || [ $ps_rc = 5 ]; } || break
   push_target "$ps_tip" && { ev target-pushed; break; }

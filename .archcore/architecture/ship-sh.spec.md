@@ -22,7 +22,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 ## Normative Behavior
 1. WHEN the branch is already on the target with nothing lost, ship.sh MUST exit 0 before any agent call.
 2. WHEN `SHIP_REVIEW` is not `0`, ship.sh MUST run one review by the agent and read its last non-empty line as the verdict.
-3. WHEN the verdict is `REVIEW OK` and the tree is clean on the original branch at the reviewed commit, ship.sh MUST continue to the tests.
+3. WHEN the final verdict is `REVIEW OK` with no earlier objection line and the tree is clean on the original branch at the reviewed commit, ship.sh MUST continue to the tests.
 4. WHEN the target is not an ancestor of the branch, ship.sh MUST rebase the branch onto the target before the tests (R9).
 5. WHEN that rebase conflicts, ship.sh MUST abort it and defer testing until the branch is resolved (R9b).
 6. WHEN the rebase is clean or not needed, ship.sh MUST run `SHIP_TEST` before the merge queue.
@@ -64,7 +64,9 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Invariant: exit 0 implies `landed` returned 0: the branch is on the target with every recorded commit (`@bin/lib.sh`).
 - Constraint: one agent call per step and no retry of the agent; only the merge loops, `SHIP_ROUNDS` rounds.
 - Constraint: the CLI controls Git access. Read-only instructions do not create a sandbox. The fence still checks the target, remotes and hooks. Denied access stops the run.
-- Constraint: a verdict is the last non-empty line exactly; the same phrase quoted inside prose is not a verdict.
+- Constraint: a verdict is the last non-empty line exactly. A phrase quoted inside prose is not a verdict.
+- Constraint: a prior REVIEW BLOCKED, REVIEW FIX or OWNER DECISION NEEDED line invalidates a final REVIEW OK (S20).
+- Constraint: the reviewer receives review instructions as text and reports a blocked review if it cannot follow them. Project adapters own tool-specific verification.
 - Constraint: the selected CLI controls costs by default. An explicit model or effort applies to review and conflict advice.
 - Constraint: only built-ins participate in automatic selection. Custom adapters require an explicit name or absolute executable path. Built-ins take precedence over names. @README.md lists the built-ins and shows the adapter contract.
 - Constraint: the default `SHIP_TEST` is `wt hook pre-merge --yes --target=<target>`, the adopter's own gate with the `{{ target }}` that `wt merge` gives it.
@@ -92,7 +94,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 17. IF a built-in reviewer changes the tracked conflict state or closes the rebase, THEN ship.sh MUST exit 1 after the fence check (S19).
 
 ## Conformance
-An implementation is conformant when it satisfies behaviors 1–38, the invariants and failure rules 1–17. `@lab/ship-checks.sh` S1–S19 checks verdicts and retries. `@lab/recover.sh` replays failures including R22. `@lab/race.sh` tests concurrent callers. `@lab/agent-integration.sh` exercises real reviewers with a scripted caller.
+An implementation is conformant when it satisfies behaviors 1–38, the invariants and failure rules 1–17. `@lab/ship-checks.sh` S1–S20 checks verdicts and retries. `@lab/recover.sh` replays failures including R22. `@lab/race.sh` tests concurrent callers. `@lab/agent-integration.sh` exercises real reviewers with a scripted caller.
 
 Given a branch with committed work and a clean tree,
 When the selected reviewer finds two incompatible product behaviors in an open rebase,

@@ -9,6 +9,7 @@ Work in order. Stop on a failed check and report the command and error. Respect 
 - Check `git status`, existing agent instructions, `.config/wt.toml`, lockfiles and CI. Preserve existing hooks and instructions. Keep unrelated changes out of the setup commit.
 - Find the target branch, the install command for a fresh worktree and the test command that must pass before a merge. Prefer the commands CI actually uses.
 - Check the project's shipping command and instructions for a required reviewer. Keep that choice even if only one CLI is installed locally. If the required CLI or adapter is missing, report it and stop. Never silently switch providers.
+- No review plugin is required. Keep `review_how` as instructions. If the project requires proof of a specific tool call, use its approved [review adapter](docs/reference.md#review-requirements) or report the gap. Do not install skills or change CLI permissions.
 - Check which supported CLIs are executable on `PATH` where shipping runs (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). If the project leaves the choice open, respect the user's preference for this project. Otherwise let Polyship use a sole CLI, ask which one to use if there are several, or ask for a CLI or adapter if none is available. Do not install a provider or disable review to finish setup.
 - Check which provider the CLI will use and whether the project allows sending code there. A CLI can use a remote model even without a login. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
 - Keep merges local unless the owner requests pushes. If new worktrees start from `origin/main`, explain that they will miss local merges until someone pushes.
@@ -99,6 +100,8 @@ Append or update this section in the instructions the project's agents read (`AG
   CLIs, ask which one may review the code and retry with that option.
   Never guess or disable review to bypass this error.
 - Exit 0 means merged locally. Only then report success. Do not push.
+- On exit 5, stop and preserve the recovery records. Compare the original
+  and rewritten commits, then report the evidence to the owner before any reset or retry.
 - Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
   fix it and commit. For `CONFLICT FIX`, read both commits and resolve the files.
   If the whole commit is already on the target, verify it and follow Polyship's

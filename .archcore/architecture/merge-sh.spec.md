@@ -52,7 +52,7 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 ## Constraints & Invariants
 - Invariant: two merge.sh processes of one repository are never inside the rebase, hook and fast-forward section at once (`@lab/lock.sh` T1, T2; 0 overlaps, `@measurements/REPORT.md`).
 - Invariant: the lock dies with the holder: a SIGKILL frees it; takeover p95 0.07 s (`@lab/lock.sh` T5, 5 reps, 2026-10-22).
-- Invariant: exit 5 has one meaning: the branch is on the target and a recorded commit is missing (R1, R3, R4 in `@lab/recover.sh`).
+- Invariant: exit 5 has one meaning: the branch is on the target and a recorded commit cannot be verified (R1, R3, R4, R25 in `@lab/recover.sh`).
 - Constraint: `landed` matches a recorded commit on the target by author, author date and subject, by patch (`git cherry`), by content (applying it to the target changes nothing), or by its sha in `merge-dropped`.
 - Constraint: the target is `MERGE_TARGET`, else `wt config state default-branch`; with neither, exit 2 before the lock (`@bin/lib.sh`).
 - Constraint: `--no-squash` is fixed; a squash drops the commit messages that carry the task's intent.
@@ -66,7 +66,9 @@ The contract of `@bin/merge.sh`: one session at a time merges the current worktr
 1. IF `MERGE_PREPARE` exits non-zero, THEN merge.sh MUST print the command and exit 1 without calling `wt merge`.
 2. IF an `index.lock`, the target's ref lock or `packed-refs.lock` is older than `MERGE_STALE_INDEX_LOCK` seconds, THEN merge.sh MUST remove it and continue (R5, R7).
 3. IF such a lock is younger than that, THEN merge.sh MUST exit 1 and name the file.
-4. IF the branch is on the target but a recorded commit is not, THEN merge.sh MUST exit 5 and print `git reset --hard <tip>` (R1).
+4. IF a landed branch has an unverified commit, THEN merge.sh MUST exit 5 and identify the original commit and recovery tip.
+4a. For confirmed loss, merge.sh MUST describe saving work before `git reset --hard <tip>` (R1).
+4b. IF a candidate on the branch matches only by author, author time and subject, THEN merge.sh MUST show a range-diff comparison (R25).
 5. IF the rebase stops on a conflict, THEN merge.sh MUST leave the rebase open in the worktree and return `wt merge`'s code.
 6. IF a rebase drops a commit whose patch is already on the target, THEN `landed` MUST return 0 (R3).
 7. IF a dropped commit applies cleanly to the target and changes nothing, THEN `landed` MUST return 0 (R6).

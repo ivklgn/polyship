@@ -63,6 +63,7 @@
 #       not in the branch, so wt merge rebases (R23c), when a rejected push merges again on top (R23d), when the
 #       target moves between merge.sh's check and the rebase (R23e), and for an uncommitted change (R23f).
 #   R24 a killed ship releases its output pipe and status timer even while the reviewer is still running.
+#   R25 resolving a conflict also updates a new consumer. Show both commits without guessing that nothing was lost.
 #
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
@@ -520,6 +521,30 @@ unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 git -C "$LAB/r.s1" reset -q --hard "$T"
 rc=0; (cd "$LAB/r.s1" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r13.log" 2>&1) || rc=$?
 [ $rc = 5 ] && ok "R13 same author, second and subject, another patch: exit 5" || bad "R13 exit $rc, expected 5 ($(tail -1 "$LAB/r13.log"))"
+# R25: the resolution also updates a test the target introduced after the branch was cut.
+repo; branch s1
+(
+  set -e
+  cd "$LAB/r.s1"
+  echo eight > f.txt; git commit -qam 'change default'
+  original=$(git rev-parse HEAD)
+  gd=$(git rev-parse --absolute-git-dir)
+  echo hours > "$LAB/r/f.txt"; echo hours > "$LAB/r/test.txt"
+  git -C "$LAB/r" add .; git -C "$LAB/r" commit -qm 'add units and test'
+  rc=0; SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r25.log" 2>&1 || rc=$?
+  test "$rc" = 6
+  echo 'eight hours' > f.txt; cp f.txt test.txt; git add f.txt test.txt
+  GIT_EDITOR=true git rebase --continue >/dev/null
+  resolved=$(git rev-parse HEAD)
+  rc=0; SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r25.log" 2>&1 || rc=$?
+  test "$rc" = 5
+  test "$(cat "$gd/merge-orig")" = "$original"
+  git merge-base --is-ancestor "$resolved" "$T"
+  grep -q "$original" "$LAB/r25.log"
+  grep -q "$resolved" "$LAB/r25.log"
+  grep -q 'range-diff' "$LAB/r25.log"
+)
+if [ $? = 0 ]; then ok "R25 compare changed patches after conflict"; else bad "R25 recovery after conflict"; fi
 # R14: a merge commit that carries its own change is dropped by the rebase: refused before anything runs
 repo; branch s1
 git -C "$LAB/r" branch side "$T"; echo x > "$LAB/r/side.txt"; git -C "$LAB/r" worktree add -q "$LAB/r.side" side
@@ -580,17 +605,20 @@ git -C "$LAB/r.s2" reset -q --hard "$T"
 rc=0; (cd "$LAB/r.s2" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r17.log" 2>&1) || rc=$?
 [ $rc = 0 ] && ok "R17 the match touches a subset of the original's files: landed" || bad "R17 exit $rc ($(tail -1 "$LAB/r17.log"))"
 # R18: the owner amended the branch after merge.sh recorded its tip: the record is stale. Exit 5 is the safe side (a
-# loss cannot be told from a rewrite); the message names the file to remove, and after that the branch lands
+# loss cannot be told from a rewrite). Keep the record until the owner takes action.
 repo; branch s2
 echo a > "$LAB/r.s2/a.txt"; git -C "$LAB/r.s2" add a.txt; git -C "$LAB/r.s2" commit -qm "s2: first"
 echo o > "$LAB/r/other"; git -C "$LAB/r" add other; git -C "$LAB/r" commit -qm "main: other"
 (cd "$LAB/r.s2" && MERGE_PREPARE=false "$BIN/merge.sh" >/dev/null 2>&1)
 echo b > "$LAB/r.s2/b.txt"; git -C "$LAB/r.s2" add b.txt; git -C "$LAB/r.s2" commit -q --amend -m "s2: reworked"; git -C "$LAB/r.s2" mv a.txt a2.txt; git -C "$LAB/r.s2" commit -q --amend --no-edit
 rc=0; (cd "$LAB/r.s2" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r18.log" 2>&1) || rc=$?
-rm_ok=0; grep -q "the record is stale: rm " "$LAB/r18.log" && rm_ok=1
+preserved=0
+record=$(git -C "$LAB/r.s2" rev-parse --git-dir)/merge-orig
+[ -s "$record" ] && grep -qF "git show $(cat "$record")" "$LAB/r18.log" &&
+  ! grep -qF "rm $record" "$LAB/r18.log" && preserved=1
 rm -f "$(git -C "$LAB/r.s2" rev-parse --git-dir)/merge-orig"
 rc2=0; (cd "$LAB/r.s2" && SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" >/dev/null 2>&1) || rc2=$?
-[ $rc = 5 ] && [ $rm_ok = 1 ] && [ $rc2 = 0 ] && ok "R18 a stale record after an owner's amend: exit 5 naming rm, then it lands" || bad "R18 exit $rc (names rm: $rm_ok), after rm: exit $rc2"
+[ $rc = 5 ] && [ $preserved = 1 ] && [ $rc2 = 0 ] && ok "R18 stale record preserved for inspection" || bad "R18 exit $rc (preserved: $preserved), after owner recovery: exit $rc2"
 # --- R19: MERGE_PUSH, the target published on a remote -----------------------------------------------
 # New worktrees of bb, Claude Code and Codex start from origin/<target>: a target that only moves locally gives every
 # new session stale code. With MERGE_PUSH=<remote> merge.sh brings the target up to the remote's under the lock,
