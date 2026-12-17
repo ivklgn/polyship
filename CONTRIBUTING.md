@@ -27,7 +27,7 @@ Needs bash, perl, git ≥ 2.40 (`bin/` uses `rev-parse --path-format`, 2.31, and
 | `lab/summary.py` | per-mode numbers from the JSON lines | `python3 lab/summary.py /tmp/r.jsonl` |
 | `lab/lock.sh` | the lock's failure points with a stub `wt` (T1-T6: two holders, a kill at start, a reused pid, signals, takeover time, a daemon that inherits the lock); a regression guard | `REPS=50 lab/lock.sh` |
 | `lab/recover.sh` | Replays known failures including interrupted merges and denied Git writes on `main`, `master` and a custom target. | `lab/recover.sh` |
-| `lab/ship-checks.sh` | S1–S19 cover reviews, caller fixes, retries, conflicts, CLI selection, overrides and permission failures with stub agents. | `lab/ship-checks.sh` |
+| `lab/ship-checks.sh` | S1–S20 cover reviews, conflicting verdicts, adapter failures, caller fixes, retries, conflicts, CLI selection, overrides and permission failures with stub agents. | `lab/ship-checks.sh` |
 | `lab/kill-stress.sh` | one SIGKILL at a random moment of ship.sh, then the recovery its messages ask for, repeated (`REPS`); counts landed, lost and stuck sessions | `REPS=300 lab/kill-stress.sh` |
 | `lab/polyship-checks.sh` | P1–P10 cover packaging, install, failed updates, rollback, argument validation and `config` in a temporary HOME. | `lab/polyship-checks.sh` |
 | `lab/logs.sh` | Run history and archived output across worktrees. | `lab/logs.sh` |

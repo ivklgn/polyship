@@ -567,3 +567,15 @@ No run lost a landed edit, put a failing tree on the target or ran two suites in
 In two [macOS startup checks](2026-12-15/startup.tsv) with 5,000 recent summaries,
 four parallel commands finished in 0.70–0.71 s, down from 8.79–9.86 s on `1c1f77c`.
 With no seeded history the same check took 0.71–0.86 s, up from 0.50–0.55 s.
+
+## 2026-12-17 Review verdicts and recovery diagnostics
+
+The [macOS runs](2026-12-17/README.md) used seeds 900–999 in each mode.
+All landed edits survived, every target passed its checks, and no two suites
+ran together under the lock. The ship runs exercised conflict handling with
+branch review disabled. S20 tests reviewer responses separately.
+
+| Mode, 100 runs each, N = 10 | Landed | Incompatible API changes left out | Violations |
+| --- | ---: | ---: | ---: |
+| [lock](2026-12-17/lock.jsonl.gz) | 974 | 26 | 0 |
+| [ship](2026-12-17/ship.jsonl.gz) | 974 | 26 | 0 |

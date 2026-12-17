@@ -25,6 +25,7 @@
 #   S17 an agent denied access stops the run without a retry or a merge
 #   S18 advice returns to the caller, only the corrected branch passes review and tests
 #   S19 a built-in reviewer that writes cannot approve its own work
+#   S20 explicit instructions stay with the reviewer. A refusal and approval together cannot authorize a merge.
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
@@ -417,4 +418,38 @@ ship "$LAB/r.s1"
 [ "$rc" = 1 ] && unmoved && ! open && grep -q 'modified the conflict' "$LAB/out" &&
   ok "S19 unexpected rebase completion stopped" || bad "S19 conflict completion: exit $rc"
 
+# S20: a project can require a particular review without installing anything in Polyship.
+repo
+for objection in 'REVIEW BLOCKED: checklist unavailable' 'REVIEW FIX: missing test' 'OWNER DECISION NEEDED: A vs B'; do
+  ship "$LAB/r.s1" SHIP_REVIEW_HOW='against docs/review-checklist.md' OBJECTION="$objection" \
+    SHIP_TEST="touch '$LAB/unexpected'" STUB_REVIEW='echo "$OBJECTION"; echo "REVIEW OK"'
+  [ "$rc" = 1 ] && unmoved && [ ! -e "$LAB/unexpected" ] &&
+    grep -qF 'against docs/review-checklist.md' "$LAB/prompt" &&
+    grep -qF 'conflicting review verdicts' "$LAB/out" &&
+    ok "S20 conflicting verdicts stop before tests: $objection" || bad "S20 $objection: exit $rc"
+done
+ship "$LAB/r.s1" STUB_REVIEW='echo "The CLI handles REVIEW BLOCKED: correctly."; echo "REVIEW OK"'
+[ "$rc" = 0 ] && landed s1.txt && ok "S20 ordinary prose accepted" || bad "S20 quoted text: exit $rc"
+
+# A project adapter can require its own evidence independently of the model's answer.
+repo
+cat > "$LAB/bin/polyship-agent-project" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "REVIEW OK"
+test "$PROOF" = "$(git rev-parse HEAD)"
+STUB
+chmod +x "$LAB/bin/polyship-agent-project"
+for proof in missing "$main0" "$(git -C "$LAB/r.s1" rev-parse HEAD)"; do
+  rc=0
+  PROOF="$proof" "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=project -o 'review_how=with /review' \
+    -o "test=touch '$LAB/project-tested'" > "$LAB/out" 2>&1 || rc=$?
+  if [ "$proof" = missing ] || [ "$proof" = "$main0" ]; then
+    [ "$rc" = 1 ] && unmoved && [ ! -e "$LAB/project-tested" ] ||
+      bad "S20 adapter refused the review but ship continued: exit $rc"
+  else
+    [ "$rc" = 0 ] && landed s1.txt && [ -f "$LAB/project-tested" ] &&
+      ok "S20 project adapter enforces its own evidence" || bad "S20 valid evidence: exit $rc"
+  fi
+done
 exit $status

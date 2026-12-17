@@ -38,10 +38,10 @@ refuse_edited_merges() {
   [ -z "$(git log --merges --remerge-diff --format= "$ps_target..HEAD" 2>/dev/null)" ] ||
     { echo "$0: refused: a merge commit of this branch carries a change of its own, and the rebase would drop it. Rebase the branch onto $ps_target by hand (git rebase -r $ps_target), or redo the merge's change in an ordinary commit." >&2; exit 2; }
 }
-landed() { # exit 0: on the target with nothing lost; 1: not on the target; 5: on the target, recorded commits missing
+landed() { # exit 0: on the target with nothing lost; 1: not on the target; 5: on the target, recorded commits unverified
   git merge-base --is-ancestor HEAD "$ps_target" || return 1
   [ -f "$ps_orig" ] && git rev-parse -q --verify "$(cat "$ps_orig")^{commit}" >/dev/null || { rm -f "$ps_orig"; return 0; }
-  local o lost="" c id onto tt m; o=$(cat "$ps_orig"); tt=$(git rev-parse "$ps_target^{tree}")
+  local o lost="" c id onto tt m candidates; o=$(cat "$ps_orig"); tt=$(git rev-parse "$ps_target^{tree}")
   onto=$(git log --format='%H %ae %at %s' "$(git merge-base "$ps_target" "$o")..$ps_target")
   # `git cherry` marks with + the commits whose change is not on the target as a patch; only those can be lost
   for c in $(git cherry "$ps_target" "$o" | sed -n 's/^+ //p'); do
@@ -50,19 +50,25 @@ landed() { # exit 0: on the target with nothing lost; 1: not on the target; 5: o
     # touches (R13). A file of this commit that the match lacks may have been dropped as already on the target by the
     # rebase (R6d). shortcut: that file is not checked, a collision on a subset of files still reads as landed
     # ENVIRON, not -v: awk -v reads backslash escapes, and a subject with \n in it would never match
-    for m in $(printf '%s\n' "$onto" | ID="$id" awk '{ h = $1; sub(/^[^ ]+ /, "") } $0 == ENVIRON["ID"] { print h }'); do
+    candidates=$(printf '%s\n' "$onto" | ID="$id" awk '{ h = $1; sub(/^[^ ]+ /, "") } $0 == ENVIRON["ID"] { print h }')
+    for m in $candidates; do
       [ -z "$(comm -23 <(git diff-tree --no-commit-id --name-only -r "$m" | sort) <(git diff-tree --no-commit-id --name-only -r "$c" | sort))" ] && continue 2
     done
     # only a clean merge counts: on a conflict (modify/delete, binary) merge-tree keeps the target's side, and the tree
     # can equal the target's while the commit's change is lost (R6c)
     m=$(git merge-tree --write-tree --merge-base="$c^" "$ps_target" "$c" 2>/dev/null) && [ "${m%%$'\n'*}" = "$tt" ] && continue
     [ -f "$ps_dropped" ] && grep -qx "$c" "$ps_dropped" && continue
-    lost="$lost$id"$'\n'
+    lost="$lost$c $id"$'\n'
+    for m in $candidates; do
+      # Conflict resolution can also edit a new consumer. Matching metadata alone is unsafe (R13, R25).
+      git merge-base --is-ancestor "$m" HEAD || continue
+      lost="${lost}Possible rewrite with extra files. Compare every change: git range-diff $c^..$c $m^..$m"$'\n'
+    done
   done
   lost=${lost%$'\n'}
   if [ -n "$lost" ]; then
-    printf 'commits of this branch are not on %s although the branch is:\n%s\nRestore them: git reset --hard %s, then merge again. If you rewrote this branch on purpose (amend, manual rebase), the record is stale: rm %s\nDropped on purpose (rebase --skip, its intent already on %s): append its sha (git log %s) to %s\n' \
-      "$ps_target" "$lost" "$o" "$ps_orig" "$ps_target" "$o" "$ps_dropped" >&2
+    printf 'Branch is on %s. Cannot verify these original commits:\n%s\nStop and save your work. Inspect the recorded tip with git show %s.\nOnly for confirmed loss, after saving the current tip and uncommitted work: git reset --hard %s, then merge again.\n' \
+      "$ps_target" "$lost" "$o" "$o" >&2
     return 5
   fi
   rm -f "$ps_orig" "$ps_dropped"

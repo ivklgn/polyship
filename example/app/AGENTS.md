@@ -10,6 +10,8 @@
   CLIs, ask which one may review the code and retry with that option.
   Never guess or disable review to bypass this error.
 - Exit 0 means merged locally. Only then report success. Do not push.
+- On exit 5, stop and preserve the recovery records. Compare the original
+  and rewritten commits, then report the evidence to the owner before any reset or retry.
 - Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
   fix it and commit. For `CONFLICT FIX`, read both commits and resolve the files.
   If the whole commit is already on the target, verify it and follow Polyship's
