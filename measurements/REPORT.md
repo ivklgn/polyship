@@ -579,3 +579,16 @@ branch review disabled. S20 tests reviewer responses separately.
 | --- | ---: | ---: | ---: |
 | [lock](2026-12-17/lock.jsonl.gz) | 974 | 26 | 0 |
 | [ship](2026-12-17/ship.jsonl.gz) | 974 | 26 | 0 |
+
+## 2026-12-22 Required review skills
+
+The [macOS runs](2026-12-22/README.md) used seeds 1000–1099 in each mode.
+All landed edits survived, all targets passed their checks and no suites
+overlapped under the lock. Every branch left out used an API another branch
+removed or removed an API another branch used. The ship runs had review off.
+S20–S22 and R26 check the review protocol separately.
+
+| Mode, 100 runs each, N = 10 | Landed | Incompatible API changes left out | Violations |
+| --- | ---: | ---: | ---: |
+| [lock](2026-12-22/lock.jsonl.gz) | 965 | 35 | 0 |
+| [ship](2026-12-22/ship.jsonl.gz) | 965 | 35 | 0 |

@@ -123,6 +123,11 @@ If everyone uses the same [reviewer](docs/reference.md#choose-the-agent), put it
 
 Polyship supports `agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode` and `zcode`. [Choose a CLI or override its settings](docs/reference.md#choose-the-agent).
 
+If a project requires a particular skill, use `polyship ship -o agent=claude -o review_skill=team:review`
+or a [trusted adapter](docs/reference.md#skill-proof-for-custom-adapters) for your CLI.
+Missing proof stops shipping even if the reviewer says `REVIEW OK`.
+`review_how` alone only supplies [review instructions](docs/reference.md#review-requirements).
+
 A custom `polyship-agent-NAME` runs in the task worktree with no arguments. It reads a prompt on stdin, writes the final answer to stdout and diagnostics to stderr, and exits zero on success. Forward the environment to its tools. [Adapter contract and example](docs/reference.md#connect-another-cli)
 
 </details>

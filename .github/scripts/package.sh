@@ -9,7 +9,7 @@ printf '%s\n' "$tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-
 here=$(cd "$(dirname "$0")/../.." && pwd)
 stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/bin" "$stage/lab" "$out"
-cp "$here"/bin/polyship "$here"/bin/agents.sh "$here"/bin/logs.sh "$here"/bin/logs.pl "$here"/bin/merge.sh "$here"/bin/ship.sh "$here"/bin/lib.sh "$stage/bin/"
+cp "$here"/bin/polyship "$here"/bin/agents.sh "$here"/bin/review.pl "$here"/bin/logs.sh "$here"/bin/logs.pl "$here"/bin/merge.sh "$here"/bin/ship.sh "$here"/bin/lib.sh "$stage/bin/"
 cp "$here/lab/recover.sh" "$stage/lab/"; cp "$here/LICENSE" "$stage/"
 # The archive omits the docs and example. Resolve relative Markdown links at this tag.
 TAG="$tag" perl -pe '

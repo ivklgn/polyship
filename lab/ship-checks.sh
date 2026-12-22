@@ -26,11 +26,13 @@
 #   S18 advice returns to the caller, only the corrected branch passes review and tests
 #   S19 a built-in reviewer that writes cannot approve its own work
 #   S20 explicit instructions stay with the reviewer. A refusal and approval together cannot authorize a merge.
+#   S21 require the actual skill call in Claude's stream, independent of the final answer
+#   S22 custom adapters report skill evidence separately for this invocation and revision
 #
 #   lab/ship-checks.sh             against bin/ of this checkout
 #   BIN=<dir> lab/ship-checks.sh   against another copy
 set -uo pipefail
-unset SHIP_MODEL SHIP_EFFORT MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW
+unset SHIP_MODEL SHIP_EFFORT MERGE_PREPARE MERGE_TARGET MERGE_EVENTS SHIP_REVIEW SHIP_AGENT SHIP_TEST SHIP_REVIEW_HOW SHIP_REVIEW_SKILL
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 LAB=$(mktemp -d /tmp/wt-ship.XXXXXX); trap 'rm -rf "$LAB"' EXIT
 status=0
@@ -350,6 +352,9 @@ auto_ship
   exit !($review->{agent} eq "opencode" && $review->{model} eq "" && $review->{effort} eq "");
 ' && ok "S16 history records the selected CLI and no overrides" || bad "S16 review history"
 rm -f "$AUTO_CALLS"
+auto_ship -o review_skill=team:review
+[ "$rc" = 2 ] && unmoved && [ ! -e "$AUTO_CALLS" ] && grep -q 'cannot verify review_skill' "$LAB/out" &&
+  ok "S16 unsupported auto-selected reviewer stops before launch" || bad "S16 unverified skill: exit $rc"
 ln -s "$LAB/bin/codex" "$LAB/auto/codex"
 auto_ship -o 'review_how=private checklist'
 [ "$rc" = 2 ] && grep -q 'multiple agent CLIs' "$LAB/out" &&
@@ -448,8 +453,101 @@ for proof in missing "$main0" "$(git -C "$LAB/r.s1" rev-parse HEAD)"; do
     [ "$rc" = 1 ] && unmoved && [ ! -e "$LAB/project-tested" ] ||
       bad "S20 adapter refused the review but ship continued: exit $rc"
   else
-    [ "$rc" = 0 ] && landed s1.txt && [ -f "$LAB/project-tested" ] &&
+    [ "$rc" = 0 ] && landed s1.txt && [ -f "$LAB/project-tested" ] && grep -q 'review_how is text only' "$LAB/out" &&
       ok "S20 project adapter enforces its own evidence" || bad "S20 valid evidence: exit $rc"
   fi
 done
+
+# S21: replay the protocol without model calls. Keep event bodies out of logs.
+call='{"type":"assistant","session_id":"s","message":{"content":[{"type":"tool_use","name":"Skill","id":"id1","input":{"skill":"docs:lint"}}]}}'
+result='{"type":"user","session_id":"s","message":{"content":[{"type":"tool_result","tool_use_id":"id1","content":"private data"}]},"tool_use_result":{"success":true,"commandName":"docs:lint"}}'
+final='{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"REVIEW OK"}'
+reject_stream() {
+  local reason=$1; shift
+  if printf '%s\n' "$@" | perl "$BIN/review.pl" docs:lint s >"$LAB/answer" 2>"$LAB/error" || [ -s "$LAB/answer" ]; then
+    bad "S21 accepted $reason"
+  fi
+}
+reject_stream 'plain text' 'REVIEW OK'
+reject_stream 'success without a call' "$final"
+reject_stream 'replay' "${call/\"s\"/\"old\"}" "${result/\"s\"/\"old\"}" "${final/\"s\"/\"old\"}"
+reject_stream 'missing result' "$call" "$final"
+reject_stream 'different skill' "${call/docs:lint/docs:other}" "$result" "$final"
+reject_stream 'wrong tool' "${call/Skill/Read}" "$result" "$final"
+reject_stream 'mismatched ID' "$call" "${result/id1/id2}" "$final"
+reject_stream 'mismatched session' "$call" "${result/\"s\"/\"other\"}" "$final"
+reject_stream 'nested call' '{"parent_tool_use_id":"sub",'"${call#\{}" "$result" "$final"
+reject_stream 'out of order' "$result" "$call" "$final"
+reject_stream 'tool failed' "$call" "${result/true/false}" "$final"
+reject_stream 'launch text without host confirmation' "$call" \
+  '{"type":"user","session_id":"s","message":{"content":[{"type":"tool_result","tool_use_id":"id1","content":"Launching skill: docs:lint"}]}}' "$final"
+reject_stream 'permission event contradicts success' "$call" \
+  '{"type":"system","subtype":"permission_denied","session_id":"s","tool_use_id":"id1"}' "$result" "$final"
+reject_stream 'different command' "$call" "${result/docs:lint/docs:other}" "$final"
+reject_stream 'duplicate result' "$call" "$result" "$result" "$final"
+reject_stream 'truncated stream' "$call" "$result"
+reject_stream 'failed final result' "$call" "$result" "${final/false/true}"
+reject_stream 'multiple finals' "$call" "$result" "$final" "$final"
+reject_stream 'denied permission' "$call" "$result" '{"permission_denials":[{"tool_use_id":"id1"}],'"${final#\{}"
+repo
+printf '%s\n' "$call" "$result" "$final" | sed 's/"s"/"SESSION"/g' > "$LAB/events"
+stream='sed "s/SESSION/$6/g" "$EVENTS"'
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=docs:lint EVENTS="$LAB/events" STUB_REVIEW="$stream; exit 7"
+[ "$rc" = 1 ] && unmoved && grep -q 'exit 7' "$LAB/out" || bad "S21 CLI error after proof: exit $rc"
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=docs:lint EVENTS="$LAB/events" STUB_REVIEW="$stream; echo edit >> f.txt"
+[ "$rc" = 1 ] && unmoved && grep -q 'uncommitted' "$LAB/out" || bad "S21 changed worktree: exit $rc"
+repo
+rc=0
+STUB_REVIEW="$stream" EVENTS="$LAB/events" "$BIN/polyship" ship -C "$LAB/r.s1" -o agent=claude \
+  -o review_skill=docs:lint -o 'review_how=against the style guide' -o model=chosen -o effort=low \
+  -o "test=touch '$LAB/skill-tested'" > "$LAB/out" 2>&1 || rc=$?
+[ "$rc" = 0 ] && landed s1.txt && [ -f "$LAB/skill-tested" ] &&
+  grep -Eqx 'claude -p --verbose --output-format stream-json --session-id [a-f0-9-]{36} --model chosen --effort low' "$LAB/calls" &&
+  grep -q '/docs:lint' "$LAB/prompt" && grep -q 'against the style guide' "$LAB/prompt" &&
+  ! grep -q 'private data' "$LAB/out" && ok "S21 verified skill, CLI options, final answer only" ||
+  bad "S21 expected verified review: exit $rc ($(tail -3 "$LAB/out"))"
+
+# S22: stdout alone is insufficient, even when it includes the expected fields.
+repo
+cat > "$LAB/bin/polyship-agent-proof" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[ "$SHIP_AGENT_RUN" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 8
+if [[ $(cat) == 'A rebase onto '* ]]; then
+  [ -z "${SHIP_REVIEW_ID+x}${SHIP_REVIEW_HEAD+x}${SHIP_REVIEW_SKILL+x}" ] || exit 9
+  echo 'CONFLICT FIX: preserve both'
+  exit 0
+fi
+[ "$#" = 0 ] && [ "$SHIP_REVIEW_HEAD" = "$(git rev-parse HEAD)" ] && [ "$SHIP_REVIEW_SKILL" = lint ] || exit 7
+proof="$SHIP_REVIEW_ID $SHIP_REVIEW_HEAD $SHIP_REVIEW_SKILL"
+case $PROOF in
+  stdout) echo "$proof" ;;
+  missing) ;;
+  stale) echo "old $SHIP_REVIEW_HEAD lint" >&3 ;;
+  revision) echo "$SHIP_REVIEW_ID $(git rev-parse main) lint" >&3 ;;
+  name) echo "$SHIP_REVIEW_ID $SHIP_REVIEW_HEAD other" >&3 ;;
+  duplicate) printf '%s\n' "$proof" "$proof" >&3 ;;
+  *) echo "$proof" >&3 ;;
+esac
+echo "${ANSWER:-REVIEW OK}"
+exit "${ADAPTER_RC:-0}"
+STUB
+chmod +x "$LAB/bin/polyship-agent-proof"
+for proof in missing stdout stale revision name duplicate; do
+  ship "$LAB/r.s1" SHIP_REVIEW_SKILL=lint SHIP_AGENT=proof PROOF="$proof" SHIP_TEST="touch '$LAB/too-early'"
+  [ "$rc" = 1 ] && unmoved && [ ! -e "$LAB/too-early" ] && grep -q 'invalid adapter proof' "$LAB/out" ||
+    bad "S22 $proof evidence: exit $rc"
+done
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=lint SHIP_AGENT=proof PROOF=ok ADAPTER_RC=6
+[ "$rc" = 1 ] && unmoved || bad "S22 adapter failed with valid proof: exit $rc"
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=lint SHIP_AGENT=proof PROOF=ok ANSWER='REVIEW FIX: title'
+[ "$rc" = 6 ] && unmoved || bad "S22 proof cannot override a finding: exit $rc"
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=lint SHIP_AGENT=proof PROOF=ok
+[ "$rc" = 0 ] && landed s1.txt && ok "S22 adapter proof and verdict required" || bad "S22 positive: exit $rc"
+repo
+echo branch > "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam branch
+echo base > "$LAB/r/f.txt"; git -C "$LAB/r" commit -qam base
+ship "$LAB/r.s1" SHIP_REVIEW_SKILL=lint SHIP_AGENT=proof PROOF=ok
+[ "$rc" = 6 ] && grep -q 'CONFLICT FIX: preserve both' "$LAB/out" &&
+  ok "S22 skill proof applies only to review" || bad "S22 conflict advice: exit $rc"
 exit $status

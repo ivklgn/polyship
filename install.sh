@@ -51,12 +51,13 @@ main() {
 	[ ! -d "$dir/polyship" ] || fail "$dir/polyship is a directory"
 	[ ! -e "$dir/polyship" ] || [ -L "$dir/polyship" ] || fail "move the existing file $dir/polyship first"
 
-	# Older releases predate agents.sh (0.2) and the log archive (0.5).
+	# Allow rollback to releases from before adapters, logs or skill checks.
 	files='VERSION LICENSE README.md bin/polyship bin/ship.sh bin/merge.sh bin/lib.sh lab/recover.sh'
 	case $v in
 		0.1.*) ;;
 		0.[234].*) files="$files bin/agents.sh" ;;
-		*) files="$files bin/agents.sh bin/logs.sh bin/logs.pl" ;;
+		0.[56].*) files="$files bin/agents.sh bin/logs.sh bin/logs.pl" ;;
+		*) files="$files bin/agents.sh bin/logs.sh bin/logs.pl bin/review.pl" ;;
 	esac
 	validate "$tmp/release"
 	[ ! -L "$data/$v" ] || fail "$data/$v is a symlink"
