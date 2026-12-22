@@ -35,6 +35,7 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 | `effort` | Optional reasoning effort, as the agent CLI names it | `SHIP_EFFORT` |
 | `review` | `on`, `off` | `SHIP_REVIEW` (`1`, `0`) |
 | `review_how` | text | `SHIP_REVIEW_HOW` |
+| `review_skill` | Exact skill name, optionally namespaced, without slash or arguments | `SHIP_REVIEW_SKILL` |
 | `rounds` | whole number ≥ 1 | `SHIP_ROUNDS` |
 | `stale_index_lock` | whole number ≥ 1 | `MERGE_STALE_INDEX_LOCK` |
 
@@ -66,10 +67,11 @@ Not covered: the release and the install (`.archcore/architecture/polyship-relea
 6. IF `-C` names no directory, THEN the launcher MUST exit 2 naming it.
 7. IF `ship` or `merge` runs outside a git worktree, THEN the launcher MUST exit 2 naming the directory.
 8. IF the selected built-in cannot accept a model or effort override, THEN the launcher MUST exit 2 before launching it.
+9. IF `review_skill` is combined with `review=off`, `merge` or an unsupported explicit built-in, the launcher MUST exit 2 before agent invocation.
 
 ## Conformance
 
-An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P9 check clauses 1–8 and Failure Behavior 1–8 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
+An implementation conforms when it satisfies every MUST above. `@lab/polyship-checks.sh` P4–P9 check clauses 1–8 and Failure Behavior 1–9 against a stub `ship.sh` and `merge.sh` in a throwaway HOME.
 
 ```
 Given the caller's shell sets MERGE_PUSH=evil

@@ -64,11 +64,12 @@
 #       target moves between merge.sh's check and the rebase (R23e), and for an uncommitted change (R23f).
 #   R24 a killed ship releases its output pipe and status timer even while the reviewer is still running.
 #   R25 resolving a conflict also updates a new consumer. Show both commits without guessing that nothing was lost.
+#   R26 a denied required skill followed by manual approval must stop before tests and merge.
 #
 #   lab/recover.sh                 against bin/ of this checkout
 #   BIN=<dir> lab/recover.sh       against another copy (for the before/after comparison)
 set -uo pipefail
-unset SHIP_AGENT SHIP_MODEL SHIP_EFFORT SHIP_REVIEW SHIP_REVIEW_HOW SHIP_ROUNDS
+unset SHIP_AGENT SHIP_MODEL SHIP_EFFORT SHIP_REVIEW SHIP_REVIEW_HOW SHIP_REVIEW_SKILL SHIP_ROUNDS
 unset MERGE_PREPARE MERGE_TARGET MERGE_EVENTS  # the stand builds its own repos; the caller's merge config (pnpm ship exports MERGE_PREPARE) must not reach them
 HERE=$(cd "$(dirname "$0")/.." && pwd); BIN=${BIN:-$HERE/bin}
 LAB=$(mktemp -d /tmp/wt-recover.XXXXXX); trap 'rm -rf "$LAB"' EXIT
@@ -885,6 +886,31 @@ if [ "$T" = main ]; then
   touch "$LAB/release"
   wait "$reader"
 fi
+# R26: a CLI can exit zero and approve even after its Skill tool was denied.
+repo; branch s1
+echo change >> "$LAB/r.s1/f.txt"; git -C "$LAB/r.s1" commit -qam change
+before=$(git rev-parse "$T")
+mkdir -p "$LAB/r26"
+cat > "$LAB/r26/claude" <<'STUB'
+#!/usr/bin/env bash
+cat >/dev/null
+case "$*" in
+  *stream-json*) sed "s/\"session_id\":\"s\"/\"session_id\":\"$6\"/g" <<'EVENTS'
+{"type":"assistant","session_id":"s","message":{"content":[{"type":"tool_use","name":"Skill","id":"id1","input":{"skill":"sample:review"}}]}}
+{"type":"user","session_id":"s","message":{"content":[{"type":"tool_result","tool_use_id":"id1","is_error":true,"content":"Permission denied"}]}}
+{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"Reviewed manually.\nREVIEW OK"}
+EVENTS
+    ;;
+  *) printf 'Skill denied. Reviewed manually.\nREVIEW OK\n' ;;
+esac
+STUB
+chmod +x "$LAB/r26/claude"
+rc=0
+(cd "$LAB/r.s1" && PATH="$LAB/r26:$PATH" SHIP_AGENT=claude SHIP_REVIEW_SKILL=sample:review \
+  SHIP_TEST="touch '$LAB/r26/tested-$T'" "$BIN/ship.sh") > "$LAB/r26.log" 2>&1 || rc=$?
+[ "$rc" = 1 ] && [ "$(git rev-parse "$T")" = "$before" ] && [ ! -f "$LAB/r26/tested-$T" ] &&
+  grep -q 'sample:review: Skill failed or permission denied' "$LAB/r26.log" && ok "R26 denied skill cannot approve" || bad "R26 denied skill: exit $rc"
+
 # R16: lab/race.sh draws a session's plan from RANDOM in the parent shell: one SEED, one plan (bash 3.2 did not advance
 # RANDOM inside $(...), so the same seed gave other plans and the before/after pairs compared other tasks)
 # a vendored copy has no lab/race.sh: nothing to check there

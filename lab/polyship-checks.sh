@@ -26,7 +26,7 @@ data="$HOME/.local/share/polyship"; P="$HOME/.local/bin/polyship"
 
 # a source tree: the real launcher and packaging, stub scripts
 S="$LAB/src"; mkdir -p "$S/bin" "$S/lab" "$S/.github/scripts"
-cp "$HERE/bin/polyship" "$HERE/bin/agents.sh" "$HERE/bin/lib.sh" "$HERE/bin/logs.sh" "$HERE/bin/logs.pl" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
+cp "$HERE/bin/polyship" "$HERE/bin/agents.sh" "$HERE/bin/review.pl" "$HERE/bin/lib.sh" "$HERE/bin/logs.sh" "$HERE/bin/logs.pl" "$S/bin/"; cp "$HERE/.github/scripts/package.sh" "$S/.github/scripts/"
 cp "$HERE/README.md" "$HERE/LICENSE" "$S/"
 for s in ship merge; do
   printf '#!/usr/bin/env bash\necho "dir=$(cd "$(dirname "$0")" && pwd)"\necho "pwd=$PWD"\nenv | grep -E "^(MERGE|SHIP)_" | sort\necho "args=$*"\n' > "$S/bin/$s.sh"
@@ -41,7 +41,7 @@ rc=0; pkg 0.2 || rc=$?; [ $rc != 0 ] && [ ! -e "$LAB/rel/0.2/polyship.tar.gz" ] 
 rc=0; pkg v0.2.0 || rc=$?
 list=$(COPYFILE_DISABLE=1 tar -tzf "$LAB/rel/v0.2.0/polyship.tar.gz" 2>/dev/null | sed 's#^\./##' | grep -v -e '/$' -e '^$' | LC_ALL=C sort | tr '\n' ' ')
 sum=$(cd "$LAB/rel/v0.2.0" && shasum -a 256 -c checksums.txt 2>&1)
-[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/logs.pl bin/logs.sh bin/merge.sh bin/polyship bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
+[ $rc = 0 ] && [ "$list" = "LICENSE README.md VERSION bin/agents.sh bin/lib.sh bin/logs.pl bin/logs.sh bin/merge.sh bin/polyship bin/review.pl bin/ship.sh lab/recover.sh " ] && [ "$sum" = "polyship.tar.gz: OK" ] &&
   ok "P1 v0.2.0: the archive holds bin/, lab/recover.sh, VERSION; checksums.txt matches" || bad "P1 package: exit $rc, files: $list, sum: $sum"
 
 readme=$(tar -xOzf "$LAB/rel/v0.2.0/polyship.tar.gz" ./README.md)
@@ -67,19 +67,23 @@ rc=0; inst broken || rc=$?
 rc=0; inst v0.3.0 || rc=$?
 [ $rc = 0 ] && [ "$("$P" --version)" = "polyship 0.3.0" ] && [ -d "$data/0.2.0" ] && ok "P4 v0.3.0 installed, 0.2.0 kept" || bad "P4 update: exit $rc, $("$P" --version)"
 A="$LAB/adopter"; git init -q -b main "$A"; mkdir "$A/sub"
+# here-strings: under pipefail a printf into grep -q fails when grep exits before printf is done (SIGPIPE)
 out=$(cd "$A/sub" && "$P" ship 2>&1)
-printf '%s\n' "$out" | grep -qx "dir=$data/0.3.0/bin" && ok "P4 ship.sh runs from $data/0.3.0/bin" || bad "P4 run dir: $(printf '%s' "$out" | head -1)"
+grep -qxF "dir=$data/0.3.0/bin" <<< "$out" && ok "P4 ship.sh runs from $data/0.3.0/bin" || bad "P4 run dir: $(head -1 <<< "$out")"
 rc=0; inst v0.2.0 || rc=$?; [ $rc = 0 ] && [ "$("$P" --version)" = "polyship 0.2.0" ] && ok "P4 installing v0.2.0 again goes back to it" || bad "P4 back: exit $rc"
 inst v0.3.0
 
 # --- P5 ----------------------------------------------------------------------------------------------
 out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 "$P" ship -o push=origin -o review_how='with /x y' -o rounds=4 -o effort=medium 2>&1)
-# here-strings: under pipefail a printf into grep -q fails when grep exits before printf is done (SIGPIPE)
 grep -qx MERGE_PUSH=origin <<< "$out" && grep -qx 'SHIP_REVIEW_HOW=with /x y' <<< "$out" && grep -qx SHIP_ROUNDS=4 <<< "$out" && grep -qx SHIP_EFFORT=medium <<< "$out" &&
   ok "P5 -o push, review_how, rounds, effort reach ship.sh" || bad "P5 flags: $out"
 out=$(cd "$A" && MERGE_PUSH=evil SHIP_REVIEW=0 SHIP_AGENT=other set_SHIP_AGENT=claude set_SHIP_EFFORT=hidden SHIP_MODEL=ambient SHIP_EFFORT=ambient MERGE_PREPARE='touch x' MERGE_TESTED=abc "$P" ship 2>&1; MERGE_TESTED=abc "$P" merge -C "$A" 2>&1)
-! printf '%s\n' "$out" | grep -q '^MERGE_PUSH=\|^SHIP_REVIEW=\|^SHIP_AGENT=\|^SHIP_MODEL=\|^SHIP_EFFORT=\|^MERGE_PREPARE=\|^MERGE_TESTED=' && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
-out=$(cd "$A" && "$P" ship -o review=off 2>&1); printf '%s\n' "$out" | grep -qx SHIP_REVIEW=0 && ok "P5 review=off: SHIP_REVIEW=0" || bad "P5 review: $out"
+! grep -Eq '^(MERGE_PUSH|SHIP_REVIEW|SHIP_AGENT|SHIP_MODEL|SHIP_EFFORT|MERGE_PREPARE|MERGE_TESTED)=' <<< "$out" && ok "P5 ambient settings do not reach ship.sh" || bad "P5 env leak: $out"
+out=$(cd "$A" && SHIP_REVIEW_SKILL=ambient set_SHIP_REVIEW_SKILL=ambient SHIP_REVIEW_ID=x SHIP_REVIEW_HEAD=y "$P" ship -o review=off 2>&1)
+grep -qx SHIP_REVIEW=0 <<< "$out" && ! grep -q '^SHIP_REVIEW_' <<< "$out" &&
+  ok "P5 review=off, proof settings cleared" || bad "P5 review: $out"
+out=$("$P" ship -C "$A" -o review_skill=old -o review_skill=team:review -o agent=claude)
+grep -qx SHIP_REVIEW_SKILL=team:review <<< "$out" && ok "P5 review_skill last flag wins" || bad "P5 skill: $out"
 
 # --- P6 ----------------------------------------------------------------------------------------------
 p6=ok
@@ -88,19 +92,34 @@ for a in "ship -o bogus=1" "ship -o logs=all" "logs --stage garbage" "ship -o pu
 done
 mkdir "$LAB/plain"; rc=0; (cd "$LAB/plain" && "$P" ship) >/dev/null 2>&1 || rc=$?; [ $rc = 2 ] || p6="outside a worktree: exit $rc"
 [ "$p6" = ok ] && ok "P6 refusals exit 2: unknown key, no '=', bad on/off, number, agent, command, argument, -C, no worktree" || bad "P6 $p6"
+for name in '' /review 'review quick' 'run;exit' 'a::b' 'a:' '-x' $'x\ny'; do
+  rc=0; "$P" config -o "review_skill=$name" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || bad "P6 invalid skill: $name"
+done
+for option in review=off agent=codex agent=opencode agent=gemini agent=agy agent=copilot agent=grok agent=zcode; do
+  rc=0; "$P" config -o review_skill=review -o "$option" >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 2 ] || bad "P6 unsupported skill requirement: $option"
+done
+rc=0; "$P" merge -C "$A" -o review_skill=review >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] && ok "P6 required skill cannot bypass review via merge" || bad "P6 merge ignored review_skill"
 
 # --- P7 ----------------------------------------------------------------------------------------------
 out=$("$P" config -o review=off -o push=origin -o agent=codex -o model=provider/model -o effort=medium)
-[ "$(printf '%s\n' "$out" | grep -c '^CONFIG')" = 12 ] && grep -qxF "$(printf 'CONFIG\tlogs\tsummary\tdefault')" <<< "$out" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\treview\toff\tflag')" &&
-  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tpush\torigin\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\trounds\t\tdefault')" &&
-  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tagent\tcodex\tflag')" && printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\tmodel\tprovider/model\tflag')" &&
-  printf '%s\n' "$out" | grep -qxF "$(printf 'CONFIG\teffort\tmedium\tflag')" &&
-  ok "P7 config: 12 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
+[ "$(grep -c '^CONFIG' <<< "$out")" = 13 ] &&
+  grep -qxF $'CONFIG\tlogs\tsummary\tdefault' <<< "$out" &&
+  grep -qxF $'CONFIG\treview\toff\tflag' <<< "$out" &&
+  grep -qxF $'CONFIG\treview_skill\t\tdefault' <<< "$out" &&
+  grep -qxF $'CONFIG\tpush\torigin\tflag' <<< "$out" &&
+  grep -qxF $'CONFIG\trounds\t\tdefault' <<< "$out" &&
+  grep -qxF $'CONFIG\tagent\tcodex\tflag' <<< "$out" &&
+  grep -qxF $'CONFIG\tmodel\tprovider/model\tflag' <<< "$out" &&
+  grep -qxF $'CONFIG\teffort\tmedium\tflag' <<< "$out" &&
+  ok "P7 config: 13 keys, flag and default sources, review shown as off" || bad "P7 config: $out"
 
 # --- P8 ----------------------------------------------------------------------------------------------
 out=$(cd "$A" && "$P" merge -o push=origin --no-squash 2>&1)
-printf '%s\n' "$out" | grep -qx 'args=--no-squash' && printf '%s\n' "$out" | grep -qx MERGE_PUSH=origin && ok "P8 merge: -o read, --no-squash forwarded" || bad "P8 merge: $out"
-out=$("$P" ship -C "$A/sub" 2>&1); printf '%s\n' "$out" | grep -qx "pwd=$A/sub" && ok "P8 -C runs in that directory" || bad "P8 -C: $out"
+grep -qxF 'args=--no-squash' <<< "$out" && grep -qxF MERGE_PUSH=origin <<< "$out" && ok "P8 merge: -o read, --no-squash forwarded" || bad "P8 merge: $out"
+out=$("$P" ship -C "$A/sub" 2>&1); grep -qxF "pwd=$A/sub" <<< "$out" && ok "P8 -C runs in that directory" || bad "P8 -C: $out"
 out=$("$P" check 2>&1); [ "$out" = "PASS stub BIN=$data/0.3.0/bin" ] && ok "P8 check: recover.sh with BIN of the version" || bad "P8 check: $out"
 
 [ "$("$P" history -C "$A" --json)" = "[]" ] && ok "P9 packaged history reads a new repository" || bad "P9 history"
@@ -117,12 +136,13 @@ POLYSHIP_VERSION=v0.2.0 refused v0.3.0 "wrong version for a pinned release"
 
 # These archives have correct checksums, so the installer must check the payload too.
 pkg v1.0.0
-for defect in missing version launcher mode; do
+for defect in missing verifier version launcher mode; do
   dest="$LAB/rel/$defect"
   mkdir -p "$dest/root"
   tar -xzf "$LAB/rel/v1.0.0/polyship.tar.gz" -C "$dest/root"
   case $defect in
     missing) rm "$dest/root/bin/logs.pl" ;;
+    verifier) rm "$dest/root/bin/review.pl" ;;
     version) printf '1.0.0\ninvalid\n' > "$dest/root/VERSION" ;;
     launcher) printf '#!/bin/sh\nexit 1\n' > "$dest/root/bin/polyship" ;;
     mode) chmod -x "$dest/root/bin/merge.sh" ;;
@@ -131,6 +151,13 @@ for defect in missing version launcher mode; do
   refused "$defect" "invalid release ($defect)"
   [ ! -e "$data/1.0.0" ] || bad "P10 published a broken version directory"
 done
+# The last release before skill verification still installs without review.pl.
+dest="$LAB/rel/verifier"
+printf '0.6.3\n' > "$dest/root/VERSION"
+(cd "$dest" && tar -czf polyship.tar.gz -C root . && shasum -a 256 polyship.tar.gz > checksums.txt)
+POLYSHIP_VERSION=v0.6.3 POLYSHIP_INSTALL_DIR="$LAB/legacy" inst verifier &&
+  [ "$("$LAB/legacy/polyship" --version)" = "polyship 0.6.3" ] &&
+  ok "P10 rollback without review.pl" || bad "P10 rollback to v0.6.3"
 echo changed >> "$data/0.2.0/bin/merge.sh"
 refused v0.2.0 "modified copy on rollback"
 rm "$data/0.2.0/bin/polyship"

@@ -28,6 +28,7 @@ model SHIP_MODEL text
 effort SHIP_EFFORT text
 review SHIP_REVIEW on|off
 review_how SHIP_REVIEW_HOW text
+review_skill SHIP_REVIEW_SKILL skill
 rounds SHIP_ROUNDS number
 stale_index_lock MERGE_STALE_INDEX_LOCK number'
 
@@ -45,6 +46,7 @@ set_kv() { # KEY=VALUE: check it, record it for export
     mode) case $v in full|summary|off) ;; *) die "logs must be full, summary or off" ;; esac ;;
     number) printf '%s' "$v" | grep -Eq '^[1-9][0-9]*$' || die "$k must be a whole number, not '$v'" ;;
     adapter) resolve_agent "$v" >/dev/null || die "unknown agent '$v' (install polyship-agent-NAME or give an absolute adapter path)" ;;
+    skill) check_review_skill "$v" '' 1 || exit 2 ;;
   esac
   eval "set_$ps_var=\$v"
 }
@@ -66,9 +68,14 @@ done
 [ -z "$ps_dir" ] || cd "$ps_dir" 2>/dev/null || die "no directory $ps_dir"
 
 # Check the final combination even for config. This never runs a CLI.
+ps_selected=
 if [ -n "${set_SHIP_AGENT:-}" ]; then
   ps_selected=$(resolve_agent "$set_SHIP_AGENT") || die "unknown agent '$set_SHIP_AGENT'"
   agent_options "$ps_selected" "${set_SHIP_MODEL:-}" "${set_SHIP_EFFORT:-}" || exit 2
+fi
+if [ -n "${set_SHIP_REVIEW_SKILL:-}" ]; then
+  case $ps_cmd in ship|config) ;; *) die 'review_skill applies only to ship' ;; esac
+  check_review_skill "$set_SHIP_REVIEW_SKILL" "$ps_selected" "${set_SHIP_REVIEW:-1}" || exit 2
 fi
 
 # only arguments count: a variable left in the caller's shell does not reach the scripts
@@ -79,6 +86,7 @@ while read -r ps_key ps_var ps_kind; do
   [ "$ps_cmd" != config ] || printf 'CONFIG\t%s\t%s\t%s\n' "$ps_key" "$ps_val" "$ps_src"
 done <<< "$ps_settings"
 unset POLYSHIP_PARENT_RUN POLYSHIP_ROUND POLYSHIP_RELEASE
+unset SHIP_REVIEW_ID SHIP_REVIEW_HEAD
 unset MERGE_TESTED   # ship.sh's own word to merge.sh, not a setting: never from the caller's shell
 
 case $ps_cmd in

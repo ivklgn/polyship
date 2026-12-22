@@ -9,7 +9,7 @@ Work in order. Stop on a failed check and report the command and error. Respect 
 - Check `git status`, existing agent instructions, `.config/wt.toml`, lockfiles and CI. Preserve existing hooks and instructions. Keep unrelated changes out of the setup commit.
 - Find the target branch, the install command for a fresh worktree and the test command that must pass before a merge. Prefer the commands CI actually uses.
 - Check the project's shipping command and instructions for a required reviewer. Keep that choice even if only one CLI is installed locally. If the required CLI or adapter is missing, report it and stop. Never silently switch providers.
-- No review plugin is required. Keep `review_how` as instructions. If the project requires proof of a specific tool call, use its approved [review adapter](docs/reference.md#review-requirements) or report the gap. Do not install skills or change CLI permissions.
+- Ordinary reviews need no plugin. Keep `review_how` for instructions. If the project requires a named skill, add `-o review_skill=NAME` to the shared command. Check that the selected CLI supports [verified review](docs/reference.md#review-requirements) through the built-in Claude adapter or a trusted project adapter. Stop if it cannot verify the call. Do not install skills or change CLI permissions.
 - Check which supported CLIs are executable on `PATH` where shipping runs (`agy`, `claude`, `codex`, `copilot`, `gemini`, `grok`, `opencode`, `zcode`). If the project leaves the choice open, respect the user's preference for this project. Otherwise let Polyship use a sole CLI, ask which one to use if there are several, or ask for a CLI or adapter if none is available. Do not install a provider or disable review to finish setup.
 - Check which provider the CLI will use and whether the project allows sending code there. A CLI can use a remote model even without a login. Keep the CLI's permissions and sandbox. If access is denied, report the failed action without elevating privileges.
 - Keep merges local unless the owner requests pushes. If new worktrees start from `origin/main`, explain that they will miss local merges until someone pushes.
@@ -122,6 +122,7 @@ Choose what belongs in the shared instructions.
 | The target differs from Worktrunk's default or it cannot infer one | `-o target=develop` (use the actual branch) |
 | The owner wants direct pushes | `-o push=origin` and update the local-only instruction |
 | The project has a review checklist | `-o review_how='against docs/review-checklist.md'` |
+| A named review skill is mandatory | `-o review_skill=team:review` with a compatible reviewer |
 | Another stage already reviewed the branch | `-o review=off` (also omit `-o agent` to avoid all reviewer calls) |
 
 Leave model and effort to the CLI unless the owner requests overrides. Its settings determine cost. Run `polyship config` with the same options and check that each override shows `flag`. This prints settings without starting the agent or verifying access.

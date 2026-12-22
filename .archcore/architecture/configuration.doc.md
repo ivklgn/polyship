@@ -22,12 +22,13 @@ Source: the key table in `@docs/reference.md` (Options), `@bin/polyship`, `@inst
 - SHIP_MODEL — explicit model ID for review and conflict advice. Omit to use the CLI settings. ZCode only supports its own model configuration.
 - SHIP_EFFORT — explicit reasoning effort for `claude --effort`, Codex `model_reasoning_effort` or an external adapter. All CLIs keep their own effort when unset.
 - SHIP_REVIEW — `0` skips review. Without an explicit `SHIP_AGENT`, conflicts then return to the caller with exit 6 without calling a CLI.
-- SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; a review skill can be named here
+- SHIP_REVIEW_HOW — how the agent reviews, appended to the review prompt; default `for correctness, the task in the commit messages, tests`; naming a skill here alone requests no proof
+- SHIP_REVIEW_SKILL — require an exact skill name on the review. For a custom adapter, the caller supplies SHIP_REVIEW_ID and SHIP_REVIEW_HEAD for the current invocation. The adapter confirms all three values on fd 3 after checking its host events.
 - SHIP_ROUNDS — merge rounds in one invocation for custom conflict resolvers, default 10. The caller makes a new invocation after exit 6.
 - SHIP_AGENT_RUN — set by ship.sh for its agent runs to this repository's git common dir; merge.sh refuses to run in that repository
 
 ## Arguments (bin/polyship)
-`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; an omitted option discards any inherited value. The logs option sets POLYSHIP_LOG_MODE to summary by default, full for archived output or off to skip archiving. Other keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, model → SHIP_MODEL, effort → SHIP_EFFORT, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
+`@bin/polyship` takes settings only as `-o KEY=VALUE` and sets the variables above from them; an omitted option discards any inherited value. The logs option sets POLYSHIP_LOG_MODE to summary by default, full for archived output or off to skip archiving. Other keys: target → MERGE_TARGET, push → MERGE_PUSH, prepare → MERGE_PREPARE, test → SHIP_TEST, agent → SHIP_AGENT, model → SHIP_MODEL, effort → SHIP_EFFORT, review (on/off) → SHIP_REVIEW, review_how → SHIP_REVIEW_HOW, review_skill → SHIP_REVIEW_SKILL, rounds → SHIP_ROUNDS, stale_index_lock → MERGE_STALE_INDEX_LOCK. `polyship config` prints each with its source. Contract: `.archcore/architecture/polyship-cli.spec.md`.
 
 ## Install (install.sh)
 - POLYSHIP_VERSION — the release to install, `vX.Y.Z`; default `latest`

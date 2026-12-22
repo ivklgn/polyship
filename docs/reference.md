@@ -46,6 +46,7 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 | `push` | none | Fetch the target and push the merge to this remote. |
 | `review` | `on` | `off` skips the review step. |
 | `review_how` | correctness, the task in the commits, tests | Instructions for the reviewer. For mandatory checks see [review requirements](#review-requirements). |
+| `review_skill` | none | Require the adapter to verify that this skill ran in the current review. Use the exact name without a leading slash. |
 | `agent` | Sole supported CLI for review | Built-in agent, installed adapter name, or absolute path to an executable adapter. |
 | `model` | CLI default | Override the model for review and conflicts. ZCode uses its own settings. |
 | `effort` | CLI default | Reasoning effort: `claude --effort`, Codex `model_reasoning_effort`, `SHIP_EFFORT` for an adapter. Other built-ins refuse it. |
@@ -60,7 +61,7 @@ agent instructions. The launcher takes its settings from arguments only. Unknown
 ```sh
 polyship ship -o agent=codex
 polyship ship -o target=develop
-polyship ship -o review_how='with /codereview'
+polyship ship -o agent=claude -o review_skill=team:review
 polyship ship -o review_how='against docs/review-checklist.md'
 polyship ship -o review=off
 ```
@@ -127,17 +128,35 @@ if the CLI still reports success. Keep required tests in the Worktrunk `[pre-mer
 
 ### Review requirements
 
-No skill or plugin is required. Polyship passes `review_how` to the selected reviewer
-as text. It does not resolve slash commands, inspect installed skills or change CLI permissions.
-The reviewer should return `REVIEW BLOCKED: <reason>` if it cannot follow the request.
-An approval after a separate `REVIEW BLOCKED`, `REVIEW FIX` or `OWNER DECISION NEEDED`
-verdict line stops the run. A refusal described only in prose can still end in `REVIEW OK`.
+Ordinary review needs no skill or plugin. `review_how` is free text. For example,
+`-o review_how='with /review'` can still let a manual review pass if the skill fails.
+Polyship warns about this spelling. To require the skill, replace that option in the
+project's Shipping command with `-o review_skill=review`. Keep any extra instructions
+in `review_how`.
 
-If your project requires proof of a tool call, select a trusted [adapter](#connect-another-cli)
-explicitly with `-o agent=NAME`. Have it check the tool result from this invocation
-against the reviewed commit and exit nonzero if proof is absent, stale or unsuccessful.
-Test it with the tool unavailable before relying on it. An agent's own statement that
-it ran the tool is insufficient. Keep mandatory tests in the project's blocking hook.
+```sh
+polyship ship -o agent=claude -o review_skill=team:review -o review_how='for API compatibility'
+```
+
+Use one installed name. Each colon-separated part starts with a letter, digit or
+underscore and may also contain dots and hyphens. Polyship never installs skills
+or grants permission. Use the same CLI, account and permissions you use for shipping.
+
+- The built-in Claude adapter reads the CLI event stream for this invocation. It
+  matches a top-level `Skill` call to a successful structured result by session,
+  tool call ID and exact name. Only the final answer reaches the verdict parser.
+- For other CLIs select a [trusted adapter](#skill-proof-for-custom-adapters).
+  An unsupported built-in, `review=off` or `polyship merge` with `review_skill`
+  is a configuration error (exit 2). There is no automatic provider switch.
+- Missing evidence, permission denial or a failed adapter stops the review before
+  tests and merge (exit 1), even with `REVIEW OK`. Check the CLI's skill installation
+  and access under the shipping account. Repeat the same command once resolved.
+
+Proof covers invocation on the branch HEAD at review time. Polyship still checks the
+branch, HEAD and clean tree and rejects an approval after a separate `REVIEW BLOCKED`,
+`REVIEW FIX` or `OWNER DECISION NEEDED` line. It cannot verify how thoroughly a skill
+followed its checklist or prove coverage after a later rebase. Keep mandatory tests in
+the blocking hook. Conflict advice does not run the required review skill.
 
 ### Fix and retry
 
@@ -224,6 +243,30 @@ resolver that completes the rebase itself can still advance to the next merge ro
 For a JSON-producing CLI, extract the final assistant answer in the adapter.
 Keep tool output and progress messages on stderr.
 A nonzero process exit stops shipping, even if the output contains an approval.
+
+### Skill proof for custom adapters
+
+For a required skill Polyship gives the adapter three variables and a dedicated pipe
+on file descriptor 3. `SHIP_REVIEW_ID` identifies this invocation, `SHIP_REVIEW_HEAD`
+is the full commit ID and `SHIP_REVIEW_SKILL` is the exact name. Ordinary reviews and
+conflict advice use the original adapter contract.
+
+The adapter is trusted to inspect its CLI's own events. Keep the proof channel private.
+Close fd 3 and remove the three variables in the child that runs the model. Preserve
+`SHIP_AGENT_RUN` and the other normal settings. Check a successful matching call in
+this invocation and the reviewed commit. If verification fails or the CLI has no
+reliable signal, exit nonzero. Never turn assistant text into proof.
+
+Only after successful verification, send this one line to fd 3. Keep the final
+answer on stdout and diagnostics on stderr.
+
+```bash
+printf '%s %s %s\n' "$SHIP_REVIEW_ID" "$SHIP_REVIEW_HEAD" "$SHIP_REVIEW_SKILL" >&3
+```
+
+Missing, repeated or mismatched lines fail the review. A legacy adapter that only
+prints a verdict cannot satisfy `review_skill`. Test both a successful run and a
+denied call ending with `REVIEW OK` in a disposable repository before adoption.
 
 ## Project hooks
 

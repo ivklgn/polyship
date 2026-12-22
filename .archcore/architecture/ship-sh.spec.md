@@ -11,7 +11,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 
 ## Surface
 - Invocation: `ship.sh`, no arguments, inside a worktree on a branch other than the target.
-- Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_MODEL`, `SHIP_EFFORT`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
+- Inputs: `SHIP_TEST`, `SHIP_AGENT`, `SHIP_MODEL`, `SHIP_EFFORT`, `SHIP_REVIEW`, `SHIP_REVIEW_HOW`, `SHIP_REVIEW_SKILL`, `SHIP_ROUNDS` (10), plus the `MERGE_*` inputs of merge.sh.
 - Files: reads merge.sh’s moves log `<git-common-dir>/wt-merge.moves`. Only a verified intentional duplicate belongs in `<git-dir>/merge-dropped`.
 - Agent subprocess: @bin/agents.sh resolves a built-in, an executable `polyship-agent-NAME` on PATH, or an explicitly named absolute executable. The adapter runs in the current worktree with one prompt on stdin, the optional `SHIP_MODEL` and `SHIP_EFFORT`, and `SHIP_AGENT_RUN`. External adapters receive no arguments. The adapter forwards the environment to its agent tools, returns the final answer on stdout, writes diagnostics on stderr and waits for completion.
 - The CLI also records a repository run under @.archcore/architecture/run-logs.spec.md. The archive setting leaves the following latest-run files in place.
@@ -22,7 +22,10 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 ## Normative Behavior
 1. WHEN the branch is already on the target with nothing lost, ship.sh MUST exit 0 before any agent call.
 2. WHEN `SHIP_REVIEW` is not `0`, ship.sh MUST run one review by the agent and read its last non-empty line as the verdict.
-3. WHEN the final verdict is `REVIEW OK` with no earlier objection line and the tree is clean on the original branch at the reviewed commit, ship.sh MUST continue to the tests.
+2a. WHEN a skill is required, the adapter MUST verify a successful invocation of the exact skill for the current review before passing its verdict.
+2b. The Claude adapter MUST match a top-level call to its successful structured result by fresh session and tool ID through @bin/review.pl.
+2c. For an external adapter, @bin/agents.sh MUST require one line with the current review ID, HEAD and skill on descriptor 3.
+3. WHEN the adapter succeeds and the final verdict is `REVIEW OK` with no earlier objection line and the tree is clean on the original branch at the reviewed commit, ship.sh MUST continue to the tests.
 4. WHEN the target is not an ancestor of the branch, ship.sh MUST rebase the branch onto the target before the tests (R9).
 5. WHEN that rebase conflicts, ship.sh MUST abort it and defer testing until the branch is resolved (R9b).
 6. WHEN the rebase is clean or not needed, ship.sh MUST run `SHIP_TEST` before the merge queue.
@@ -66,7 +69,7 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 - Constraint: the CLI controls Git access. Read-only instructions do not create a sandbox. The fence still checks the target, remotes and hooks. Denied access stops the run.
 - Constraint: a verdict is the last non-empty line exactly. A phrase quoted inside prose is not a verdict.
 - Constraint: a prior REVIEW BLOCKED, REVIEW FIX or OWNER DECISION NEEDED line invalidates a final REVIEW OK (S20).
-- Constraint: the reviewer receives review instructions as text and reports a blocked review if it cannot follow them. Project adapters own tool-specific verification.
+- Constraint: the reviewer receives review instructions as text and reports a blocked review if it cannot follow them. The selected adapter owns tool-specific verification. Free-text instructions never select a skill requirement. A verified launch does not establish checklist completion.
 - Constraint: the selected CLI controls costs by default. An explicit model or effort applies to review and conflict advice.
 - Constraint: only built-ins participate in automatic selection. Custom adapters require an explicit name or absolute executable path. Built-ins take precedence over names. @README.md lists the built-ins and shows the adapter contract.
 - Constraint: the default `SHIP_TEST` is `wt hook pre-merge --yes --target=<target>`, the adopter's own gate with the `{{ target }}` that `wt merge` gives it.
@@ -92,9 +95,11 @@ The contract of `@bin/ship.sh`: the tail of a task in a worktree, review, tests,
 15. IF selection is ambiguous or no executable is available when needed, THEN ship.sh MUST exit 2 without calling an agent (S16). When several built-ins are executable, list one `-o agent=NAME` option per detected CLI and tell the caller to keep the original arguments. Do not echo those arguments.
 16. IF the agent reports `CONFLICT BLOCKED: …`, THEN ship.sh MUST exit 1 without another merge attempt (S17).
 17. IF a built-in reviewer changes the tracked conflict state or closes the rebase, THEN ship.sh MUST exit 1 after the fence check (S19).
+18. IF the selected built-in cannot verify a required skill, ship.sh MUST exit 2 before the agent runs.
+19. IF invocation evidence is missing, stale, mismatched or denied, ship.sh MUST reject approval as an adapter failure (R26).
 
 ## Conformance
-An implementation is conformant when it satisfies behaviors 1–38, the invariants and failure rules 1–17. `@lab/ship-checks.sh` S1–S20 checks verdicts and retries. `@lab/recover.sh` replays failures including R22. `@lab/race.sh` tests concurrent callers. `@lab/agent-integration.sh` exercises real reviewers with a scripted caller.
+An implementation is conformant when it satisfies behaviors 1–38, the invariants and failure rules 1–19. `@lab/ship-checks.sh` S1–S22 checks verdicts and retries. `@lab/recover.sh` replays failures including R22. `@lab/race.sh` tests concurrent callers. `@lab/agent-integration.sh` exercises real reviewers with a scripted caller.
 
 Given a branch with committed work and a clean tree,
 When the selected reviewer finds two incompatible product behaviors in an open rebase,
