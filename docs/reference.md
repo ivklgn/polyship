@@ -169,6 +169,10 @@ Check `git status` and read the finding. Treat reviewer output as advice. Never 
   If the requirements disagree, leave the rebase open and ask the owner to choose.
   Otherwise resolve the files and stage them with `git add`.
 
+  Besides the conflicted files, change only files listed by `git show --name-only REBASE_HEAD`.
+  Put edits to any other file, such as a test that came from the target, in a separate commit
+  after the rebase. Otherwise Polyship cannot match the rewritten commit and ends with exit 5.
+
   **If the resolution leaves no changes**, inspect `git show REBASE_HEAD`. Check every change
   against the target, including tests and other files. An earlier rebase may have changed
   the commit ID. Find the matching **original** commit in the list Polyship printed and
