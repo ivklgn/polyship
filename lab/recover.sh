@@ -64,6 +64,7 @@
 #       target moves between merge.sh's check and the rebase (R23e), and for an uncommitted change (R23f).
 #   R24 a killed ship releases its output pipe and status timer even while the reviewer is still running.
 #   R25 resolving a conflict also updates a new consumer. Show both commits without guessing that nothing was lost.
+#       The same update in its own commit after the rebase lands (R25b).
 #   R26 a denied required skill followed by manual approval must stop before tests and merge.
 #
 #   lab/recover.sh                 against bin/ of this checkout
@@ -546,6 +547,24 @@ repo; branch s1
   grep -q 'range-diff' "$LAB/r25.log"
 )
 if [ $? = 0 ]; then ok "R25 compare changed patches after conflict"; else bad "R25 recovery after conflict"; fi
+# R25b: the same extra edit in its own commit after the rebase. The message asks for it, and the branch lands.
+repo; branch s1
+(
+  set -e
+  cd "$LAB/r.s1"
+  echo eight > f.txt; git commit -qam 'change default'
+  echo hours > "$LAB/r/f.txt"; echo hours > "$LAB/r/test.txt"
+  git -C "$LAB/r" add .; git -C "$LAB/r" commit -qm 'add units and test'
+  rc=0; SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r25b.log" 2>&1 || rc=$?
+  test "$rc" = 6
+  grep -q 'separate commit after the rebase' "$LAB/r25b.log"
+  echo 'eight hours' > f.txt; git add f.txt
+  GIT_EDITOR=true git rebase --continue >/dev/null
+  cp f.txt test.txt; git commit -qam 'update the test for the new default'
+  SHIP_REVIEW=0 SHIP_TEST=true "$BIN/ship.sh" > "$LAB/r25b.log" 2>&1
+  test "$(git show "$T:test.txt")" = 'eight hours'
+)
+if [ $? = 0 ]; then ok "R25b an extra edit in its own commit after the conflict: exit 0"; else bad "R25b extra edit in its own commit ($(tail -1 "$LAB/r25b.log"))"; fi
 # R14: a merge commit that carries its own change is dropped by the rebase: refused before anything runs
 repo; branch s1
 git -C "$LAB/r" branch side "$T"; echo x > "$LAB/r/side.txt"; git -C "$LAB/r" worktree add -q "$LAB/r.side" side

@@ -102,6 +102,8 @@ If everyone uses the same [reviewer](docs/reference.md#choose-the-agent), put it
   and rewritten commits, then report the evidence to the owner before any reset or retry.
 - Exit 6 means you have work to do. For `REVIEW FIX`, verify the finding,
   fix it and commit. For `CONFLICT FIX`, read both commits and resolve the files.
+  Besides the conflicted files, change only files the original commit changed.
+  Put edits to any other file in a separate commit after the rebase.
   If the whole commit is already on the target, verify it and follow Polyship's
   duplicate instructions before continuing. Stage the files and run
   `GIT_EDITOR=true git rebase --continue` until done. Repeat the same ship
